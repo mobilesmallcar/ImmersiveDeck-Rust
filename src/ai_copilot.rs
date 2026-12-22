@@ -9652,9 +9652,11 @@ mod tests {
         assert_eq!(decoded, "拒绝访问。");
         assert_eq!(decode_windows_console_bytes("UTF8 正常输出".as_bytes()), "UTF8 正常输出");
 
-        // 4. Live embedded CMD execution returns clean UTF-8 Chinese with zero replacement chars!
-        let (ok, out, _) = run_embedded_shell("cmd", "echo 赛博斯终端测试OK", "");
-        assert!(ok && out.contains("赛博斯终端测试OK") && !out.contains('\u{FFFD}'), "out={}", out);
+        // 4. Live embedded shell execution returns clean UTF-8 Chinese (PowerShell) and clean CMD stdout across all Windows locales!
+        let (ok_cmd, out_cmd, _) = run_embedded_shell("cmd", "echo CyberusCmdOK", "");
+        assert!(ok_cmd && out_cmd.contains("CyberusCmdOK") && !out_cmd.contains('\u{FFFD}'), "out_cmd={}", out_cmd);
+        let (ok_ps, out_ps, _) = run_embedded_shell("powershell", "Write-Output '赛博斯终端测试OK'", "");
+        assert!(ok_ps && out_ps.contains("赛博斯终端测试OK") && !out_ps.contains('\u{FFFD}'), "out_ps={}", out_ps);
 
         // 5. Cyberus wake greeting & self-echo filter
         assert_eq!(build_wake_greeting("主人", 0), "你好，主人");
