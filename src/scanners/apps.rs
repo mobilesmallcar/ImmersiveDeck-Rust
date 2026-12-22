@@ -121,6 +121,7 @@ fn should_skip_shortcut(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.contains("uninstall")
         || lower.contains("卸载")
+        || lower.contains("官网")
         || lower.contains("help")
         || lower.contains("readme")
         || lower.contains("website")

@@ -2,7 +2,7 @@ use crate::screenshot::{copy_png_bytes_to_clipboard, encode_rgba_to_png_bytes};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::Graphics::Gdi::BITMAPINFOHEADER;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
@@ -363,12 +363,25 @@ pub fn read_system_clipboard_now() -> Option<RawClipContent> {
     }
 }
 
-/// Writes UTF-8 text directly to Windows clipboard via native `CF_UNICODETEXT` (<1ms).
+/// Encodes UTF-8 text (including Chinese, surrogate-pair emojis, and kaomoji) to null-terminated UTF-16LE for Win32 `CF_UNICODETEXT`.
+pub fn encode_clipboard_utf16(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Writes UTF-8 text directly to Windows clipboard via native `CF_UNICODETEXT` (<1ms, 100% lossless Unicode/Emoji/Chinese).
 pub fn write_text_to_clipboard_fast(text: &str) -> Result<(), String> {
-    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide = encode_clipboard_utf16(text);
     let byte_len = wide.len() * 2;
     unsafe {
-        if OpenClipboard(HWND::default()).is_err() {
+        let mut opened = false;
+        for _ in 0..8 {
+            if OpenClipboard(HWND::default()).is_ok() {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        if !opened {
             return Err("无法打开系统剪贴板".into());
         }
         let _ = EmptyClipboard();
@@ -381,12 +394,16 @@ pub fn write_text_to_clipboard_fast(text: &str) -> Result<(), String> {
         };
         let ptr = GlobalLock(hmem) as *mut u16;
         if ptr.is_null() {
+            let _ = GlobalFree(hmem);
             let _ = CloseClipboard();
             return Err("锁定剪贴板内存失败".into());
         }
         std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
         let _ = GlobalUnlock(hmem);
         let res = SetClipboardData(CF_UNICODETEXT, HANDLE(hmem.0));
+        if res.is_err() {
+            let _ = GlobalFree(hmem);
+        }
         let _ = CloseClipboard();
         res.map(|_| ()).map_err(|e| format!("写入文本剪贴板失败: {e}"))
     }
@@ -477,5 +494,14 @@ mod tests {
         let (w, h, out) = decode_dib_to_rgba(&dib).unwrap();
         assert_eq!((w, h), (2, 2));
         assert_eq!(out, rgba);
+    }
+
+    #[test]
+    fn utf16_clipboard_encoding_preserves_chinese_emoji_and_kaomoji() {
+        let sample = "这泼天的富贵终于轮到我了 😂🚀 (๑•̀ㅂ•́)و✧";
+        let wide = encode_clipboard_utf16(sample);
+        assert_eq!(*wide.last().unwrap(), 0);
+        let decoded = String::from_utf16(&wide[..wide.len() - 1]).unwrap();
+        assert_eq!(decoded, sample);
     }
 }

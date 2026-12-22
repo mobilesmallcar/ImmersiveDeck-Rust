@@ -214,7 +214,8 @@ function updateHero(item) {
   const bgWeb = document.getElementById('bgMediaWeb');
   if (gWpPath) {
     clearTimeout(updateHero._bgT);
-    applyGlobalWallpaperBackdrop(gWpPath, gWpKind);
+    const effFallback = resolveEffectiveWallpaper();
+    applyGlobalWallpaperBackdrop(gWpPath, gWpKind, effFallback.previewPath || '');
     showcase.classList.add('hidden-art');
   } else {
     if (bgWeb) {
@@ -387,6 +388,15 @@ function syncSettingsUI() {
   if (chkWinS) chkWinS.checked = s.win_key_deck_search !== false;
   const chkAltTab = document.getElementById('chkNativeAltTab');
   if (chkAltTab) chkAltTab.checked = s.native_alttab_enabled !== false;
+  const incogOn = !!s.browser_incognito_mode;
+  const incogBtn = document.getElementById('btnToggleIncognitoHub');
+  if (incogBtn) {
+    incogBtn.textContent = incogOn ? '🕶 无痕浏览：开' : '🕶 无痕浏览：关';
+    incogBtn.style.borderColor = incogOn ? 'rgba(192,132,252,0.72)' : '';
+    incogBtn.style.background = incogOn ? 'rgba(168,85,247,0.22)' : '';
+    incogBtn.style.color = incogOn ? '#f3e8ff' : '';
+  }
+  document.getElementById('hubIncognitoBadge')?.classList.toggle('hidden', !incogOn);
 
   const vf = document.getElementById('videoFoldersList');
   vf.innerHTML = (s.video_folders || []).map((f, idx) => `
@@ -1210,10 +1220,12 @@ function renderWallpaperHomeResume() {
   if (!top) {
     btn.classList.add('hidden');
     btn.dataset.resumeUrl = '';
+    btn.dataset.resumeItemId = '';
     return;
   }
   titleEl.textContent = cleanHistoryTitle(top.title, top.url);
   btn.dataset.resumeUrl = top.url;
+  btn.dataset.resumeItemId = top.item_id || 'builtin-browser';
   btn.classList.remove('hidden');
 }
 
@@ -1876,9 +1888,9 @@ function renderRunningDock(force = false) {
       ? `<span class="run-desk-tag" title="点击将自动切回「${escapeHtml(dObj.name)}」">${escapeHtml(dObj.icon)} ${escapeHtml(dObj.name.replace('桌面', ''))}</span>`
       : '';
     return `
-    <div class="run-pill has-audio-channel${state.mutedBrowserIds?.has(b.win_id) ? ' is-muted' : ''}" data-browser-id="${b.win_id}" style="border-color:rgba(167,139,250,0.55);background:rgba(124,107,255,0.22);">
-      <span class="run-dot" style="background:${escapeHtml(b.accent_color || '#c084fc')};box-shadow:0 0 8px ${escapeHtml(b.accent_color || '#c084fc')};"></span>
-      <span class="run-title">内置 · ${escapeHtml(b.title)}</span>
+    <div class="run-pill has-audio-channel${state.mutedBrowserIds?.has(b.win_id) ? ' is-muted' : ''}" data-browser-id="${b.win_id}" style="${b.incognito ? 'border-color:rgba(192,132,252,0.78);background:rgba(147,51,234,0.28);box-shadow:0 0 12px rgba(168,85,247,0.25);' : 'border-color:rgba(167,139,250,0.55);background:rgba(124,107,255,0.22);'}">
+      <span class="run-dot" style="background:${escapeHtml(b.incognito ? '#c084fc' : (b.accent_color || '#c084fc'))};box-shadow:0 0 8px ${escapeHtml(b.incognito ? '#c084fc' : (b.accent_color || '#c084fc'))};"></span>
+      <span class="run-title">${b.incognito ? '🕶 无痕 · ' : '内置 · '}${escapeHtml(String(b.title || '').replace(/^🕶\s*/, ''))}</span>
       ${deskBadge}
       <button class="run-audio-btn" data-mute-bw="${b.win_id}" data-mute-label="内置·${escapeHtml(b.title)}">${state.mutedBrowserIds?.has(b.win_id) ? '🔇' : '<i></i><i></i><i></i>'}</button>
       <button class="run-close" data-close-browser-id="${b.win_id}">×</button>
@@ -2637,6 +2649,10 @@ function openSearchModal(initialTab = 'overview', prefillQuery = '') {
   closeAllFloatingModals('searchModal');
   post('bring_to_front');
   post('list_running_windows');
+  if (!state._appsScanRequested || !Array.isArray(state.apps) || state.apps.length === 0) {
+    state._appsScanRequested = true;
+    post('scan_apps');
+  }
   const modal = document.getElementById('searchModal');
   const wasOpen = modal.classList.contains('open');
   modal.classList.add('open');
@@ -2671,6 +2687,7 @@ function executeQuickSearchRow(r) {
   post('search_executed');
   closeSearchModal(false, false);
   if (r.kind === 'running') post('focus_running_window', { hwnd: r.hwnd, force_focus: true });
+  else if (r.kind === 'installed_app') post('launch_installed_app', { path: r.path, title: r.title });
   else if (r.kind === 'tray') post('tray_wake', { exe_path: r.exe_path, hidden_hwnd: r.hidden_hwnd, label: r.title });
   else if (r.kind === 'driver') post('open_peripheral_driver', { url: r.url, name: r.title });
   else if (r.kind === 'local_file') {
@@ -2691,7 +2708,13 @@ function executeQuickSearchRow(r) {
       const curHide = state.config?.settings?.hide_taskbar !== false;
       post('toggle_taskbar', { hide: !curHide });
     } else if (r.cmd === 'clear_music_scope') post('clear_music_scope');
-    else if (r.cmd === 'open_history') openSearchModal('history');
+    else if (r.cmd === 'toggle_incognito_browser') {
+      const next = !state.config?.settings?.browser_incognito_mode;
+      saveSettingsPatch({ browser_incognito_mode: next });
+      showToast(next ? '🕶 已开启全局无痕浏览（主舱与赛博斯打开网页均不留痕）' : '已关闭全局无痕浏览，恢复正常浏览');
+    } else if (r.cmd === 'open_incognito_browser') {
+      post('open_web', { item_id: 'builtin-browser', url: 'https://www.bing.com/', incognito: true });
+    } else if (r.cmd === 'open_history') openSearchModal('history');
     else if (r.cmd === 'open_sysmon') openSysmonCockpit(false, 'procs');
     else if (r.cmd === 'open_startup') openSysmonCockpit(false, 'startup');
     else if (r.cmd === 'open_ports') openSysmonCockpit(false, 'ports');
@@ -2765,6 +2788,148 @@ function renderHistoryItemRowHtml(rv, sidx) {
     </div>`;
 }
 
+const INSTALLED_APP_ALIASES = [
+  { re: /微信|wechat|weixin/i, kw: '微信 wx wechat weixin 聊天 社交' },
+  { re: /^qq$|tencent.*qq/i, kw: 'qq 企鹅 聊天 社交' },
+  { re: /qq音乐|qqmusic/i, kw: 'qq音乐 音乐 听歌 music qqyy' },
+  { re: /网易云|cloudmusic/i, kw: '网易云音乐 音乐 听歌 music wyy' },
+  { re: /chrome/i, kw: 'chrome 谷歌 浏览器 browser google' },
+  { re: /edge/i, kw: 'edge 微软 浏览器 browser' },
+  { re: /clash/i, kw: 'clash verge vpn 代理 梯子 翻墙 科学上网' },
+  { re: /todesk/i, kw: 'todesk 远程 远控 远程桌面' },
+  { re: /antigravity/i, kw: 'antigravity agy 反重力 ai ide' },
+  { re: /steam/i, kw: 'steam 蒸汽 游戏平台' },
+  { re: /wegame/i, kw: 'wegame 腾讯游戏 lol 瓦 无畏契约' },
+  { re: /mchose|迈从/i, kw: 'mchose 迈从 驱动 键盘 鼠标 外设' },
+  { re: /压缩|7-?zip|winrar|bandizip/i, kw: '压缩 解压 zip rar' },
+  { re: /剪映|capcut/i, kw: '剪映 剪辑 视频 jianying capcut' },
+  { re: /kimi/i, kw: 'kimi ai 月之暗面' },
+  { re: /zcode|visual studio code|vscode/i, kw: 'code vscode zcode 编辑器 写代码' },
+  { re: /blender/i, kw: 'blender 3d 建模 渲染' },
+  { re: /钉钉|dingtalk/i, kw: '钉钉 dingtalk 办公' },
+  { re: /飞书|feishu/i, kw: '飞书 feishu 办公' },
+  { re: /wps|word|excel|powerpoint/i, kw: 'wps office 文档 表格 办公' },
+  { re: /obs/i, kw: 'obs 录屏 直播' },
+  { re: /photoshop/i, kw: 'photoshop ps 修图 p图' },
+  { re: /notepad|记事本/i, kw: '记事本 notepad 文本' },
+  { re: /calc|计算器/i, kw: '计算器 calc' },
+];
+
+function damerauLevenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  if (Math.abs(m - n) > 2) return 3;
+  const dp = Array.from({ length: m + 1 }, () => new Int16Array(n + 1));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = val;
+    }
+  }
+  return dp[m][n];
+}
+
+function isSubsequenceAscii(q, target) {
+  if (q.length < 2 || q.length > target.length) return false;
+  let qi = 0;
+  for (let ti = 0; ti < target.length && qi < q.length; ti++) {
+    if (target[ti] === q[qi]) qi++;
+  }
+  return qi === q.length;
+}
+
+function fuzzyScoreText(q, titleRaw, extraKw = '') {
+  if (!q) return 1;
+  const title = (titleRaw || '').toLowerCase();
+  const extra = (extraKw || '').toLowerCase();
+  if (title === q) return 100;
+  if (title.startsWith(q)) return 88;
+  if (title.includes(q)) return 74;
+  if (extra && extra.includes(q)) return 68;
+
+  // Token-level typo tolerance (Damerau-Levenshtein: stean -> steam, chorme -> chrome, wecaht -> wechat, toesk -> todesk)
+  const cleanQ = q.replace(/\s+/g, '');
+  if (cleanQ.length >= 3 && /^[a-z0-9]+$/.test(cleanQ)) {
+    const tokens = `${title} ${extra}`.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
+    let best = 0;
+    for (const tok of tokens) {
+      const dist = damerauLevenshtein(cleanQ, tok);
+      if (dist === 1) best = Math.max(best, 64);
+      else if (dist === 2 && cleanQ.length >= 5) best = Math.max(best, 54);
+      else if (tok.length > cleanQ.length) {
+        // Also compare against prefix of longer token (e.g., "antigrv" vs "antigravity")
+        const pdist = damerauLevenshtein(cleanQ, tok.slice(0, cleanQ.length));
+        if (pdist === 1 && cleanQ.length >= 4) best = Math.max(best, 56);
+      }
+    }
+    if (best > 0) return best;
+
+    // Initials match (e.g. "gc" -> "Google Chrome", "cv" -> "Clash Verge")
+    const words = title.split(/[^a-z0-9]+/).filter(Boolean);
+    if (words.length >= 2) {
+      const initials = words.map(w => w[0]).join('');
+      if (initials.startsWith(cleanQ)) return 52;
+    }
+    // Compact subsequence (e.g. "stm" -> "steam", "tdd" -> "todesk")
+    const compactTitle = title.replace(/[^a-z0-9]+/g, '');
+    if (cleanQ.length >= 3 && compactTitle.length <= cleanQ.length + 4 && isSubsequenceAscii(cleanQ, compactTitle)) {
+      return 46;
+    }
+  }
+  return 0;
+}
+
+const spotlightAiCache = new Map();
+let spotlightAiTimer = 0;
+let spotlightAiReqSeq = 0;
+
+function scheduleSpotlightAiSearch(rawQ, candidates, localStrongCount) {
+  const q = rawQ.trim().toLowerCase();
+  if (q.length < 2) return;
+  const looksLikeUrl = /^https?:\/\//i.test(rawQ) || /^[a-z0-9-]+(\.[a-z]{2,})(\/.*)?$/i.test(rawQ);
+  if (looksLikeUrl) return;
+  if (localStrongCount >= 2) return;
+  if (spotlightAiCache.has(q)) return;
+  if (state.spotlightAiInFlightQuery === q) return;
+
+  clearTimeout(spotlightAiTimer);
+  spotlightAiTimer = setTimeout(() => {
+    const liveRaw = (document.getElementById('quickSearchInput')?.value || '').trim();
+    if (liveRaw.toLowerCase() !== q) return;
+    if (!document.getElementById('searchModal')?.classList.contains('open')) return;
+    const reqId = ++spotlightAiReqSeq;
+    state.spotlightAiInFlightQuery = q;
+    state.spotlightAiPendingReqId = reqId;
+    post('spotlight_ai_search', {
+      req_id: reqId,
+      query: liveRaw,
+      candidates: candidates.slice(0, 120),
+    });
+    renderQuickSearch();
+  }, 260);
+}
+
+function scoreInstalledAppMatch(app, q) {
+  if (!q) return 1;
+  const title = (app.title || '').toLowerCase();
+  let extra = '';
+  for (const al of INSTALLED_APP_ALIASES) {
+    if (al.re.test(title)) extra += ' ' + al.kw;
+  }
+  const score = fuzzyScoreText(q, title, extra);
+  if (score > 0) return score;
+  const path = (app.target_path || '').toLowerCase();
+  if (path.includes(q)) return 40;
+  return 0;
+}
+
 function renderQuickSearch() {
   const inp = document.getElementById('quickSearchInput');
   const rawQ = (inp?.value || '').trim();
@@ -2779,6 +2944,11 @@ function renderQuickSearch() {
   const videoHubs = allItems.filter(it => it.kind === 'video_hub');
   const webs = [...videoHubs, ...allItems.filter(it => it.kind === 'web')];
   const apps = allItems.filter(it => it.kind !== 'game' && it.kind !== 'web' && it.kind !== 'video_hub');
+  const existingTitles = new Set(allItems.map(it => (it.title || '').trim().toLowerCase()));
+  const installedApps = (Array.isArray(state.apps) ? state.apps : []).filter(a => {
+    const t = (a?.title || '').trim().toLowerCase();
+    return t && !existingTitles.has(t) && !t.includes('immersivedeck');
+  });
   const visits = (state.config?.recent_visits || []).filter(rv => !isNoiseHistoryUrl(rv.url));
 
   // Sync live counts on tab pills
@@ -2787,6 +2957,7 @@ function renderQuickSearch() {
   setCnt('stabCntGames', games.length);
   setCnt('stabCntWeb', webs.length);
   setCnt('stabCntHistory', visits.length);
+  setCnt('stabCntApps', apps.length + installedApps.length);
 
   const restoreBtn = document.getElementById('btnHistoryRestore');
   const savedOpen = (state.config?.last_open_webs || []).filter(rv => !isNoiseHistoryUrl(rv.url));
@@ -2803,8 +2974,6 @@ function renderQuickSearch() {
     { act: 'network', ico: '🌐', kw: '网络 wifi network 代理 vpn', title: '网络与 Wi-Fi', sub: '连接状态' },
     { act: 'cmd_admin', ico: '🛡️', kw: 'cmd 管理员 admin 命令行 提示符 终端 elevated', title: 'CMD 命令行 (管理员)', sub: '管理员权限终端' },
     { act: 'powershell_admin', ico: '🛡️', kw: 'powershell ps 管理员 admin 终端 命令行 elevated', title: 'PowerShell (管理员)', sub: '管理员权限终端' },
-    { act: 'cmd', ico: '⬛', kw: 'cmd 命令行 提示符 终端', title: 'CMD 命令行', sub: '普通命令提示符' },
-    { act: 'powershell', ico: '💻', kw: 'powershell 终端 命令行 ps', title: 'PowerShell', sub: '普通命令终端' },
     { act: 'taskmgr', ico: '📊', kw: '任务管理器 taskmgr cpu 内存 进程', title: '任务管理器', sub: '进程与内存' },
     { act: 'lock', ico: '🔒', kw: '锁屏 lock 离开', title: '立即锁屏', sub: '安全离开' },
     { act: 'sleep', ico: '🌙', kw: '睡眠 休眠 待机 sleep suspend', title: '系统睡眠', sub: '低功耗待机' },
@@ -2824,6 +2993,8 @@ function renderQuickSearch() {
     { cmd: 'open_sysmon', ico: '🎚️', kw: '系统监控 混音器 音量 任务管理器 进程 后台 托盘 性能 cpu gpu 内存 sysmon mixer taskmgr win+g alt+g', title: '系统监控与音量混音台 (Alt+G)', sub: '硬件曲线 · 分应用混音 · 智能进程树 · 后台托盘' },
     { cmd: 'open_startup', ico: '🚀', kw: '开机自启 开机启动 启动项 自启动 startup boot todesk', title: '开机自启管理 (Alt+G)', sub: '同步 Windows 启动项与后台守护服务 · 一键开关' },
     { cmd: 'open_ports', ico: '🌐', kw: '端口 占用 网络连接 listen tcp udp port netstat', title: '网络端口与连接查杀 (Alt+G)', sub: '一键查杀占用端口进程' },
+    { cmd: 'open_incognito_browser', ico: '🕶', kw: '无痕 隐私 隐身 浏览器 incognito inprivate private browser 秘密', title: '打开无痕浏览器（不留痕）', sub: '独立内存会话 · 不留历史、Cookie 与缓存，关窗即销毁' },
+    { cmd: 'toggle_incognito_browser', ico: '🛡️', kw: '无痕 隐私 隐身 模式 开关 incognito inprivate 设置 赛博斯', title: state.config?.settings?.browser_incognito_mode ? '关闭全局无痕浏览模式（当前：开）' : '开启全局无痕浏览模式（当前：关）', sub: '开启后，主舱与赛博斯打开的所有网页自动进入无痕浏览' },
     { cmd: 'open_history', ico: '🕒', kw: '浏览历史 历史记录 刚才看的 追剧 观看记录 history ctrl+h', title: '查看全部浏览历史 (Ctrl+H)', sub: '追剧记录 · 一键内置或 Edge 4K 续播' },
     { cmd: 'toggle_ime', ico: '⌨️', kw: '输入法 中英文 拼音 英文 ime', title: '切换中 / 英文输入法', sub: '主舱快捷功能' },
     { cmd: 'toggle_taskbar', ico: '🪟', kw: '任务栏 隐藏任务栏 显示任务栏 taskbar', title: state.config?.settings?.hide_taskbar !== false ? '临时显示 Windows 任务栏' : '隐藏 Windows 任务栏', sub: '桌面接管开关' },
@@ -2840,13 +3011,11 @@ function renderQuickSearch() {
   if (!q && searchActiveTab === 'overview') {
     const sections = [];
 
-    // 0. Pinned Admin Terminals RIGHT ON TOP (Admin CMD & Admin PowerShell always #1!)
+    // 0. Pinned Admin Terminals + WebHID Drivers (Admin-only so it fits cleanly on 1 row!)
     {
       const termDefs = [
         { act: 'cmd_admin', ico: '🛡️', label: 'CMD 管理员' },
         { act: 'powershell_admin', ico: '🛡️', label: 'PowerShell 管理员' },
-        { act: 'cmd', ico: '⬛', label: 'CMD' },
-        { act: 'powershell', ico: '💻', label: 'PowerShell' },
       ];
       const tChips = termDefs.map(td => {
         const idx = pushRow({ kind: 'sys', action: td.act, title: td.label });
@@ -2867,48 +3036,80 @@ function renderQuickSearch() {
         </div>`);
     }
 
-    // 1. Running Windows + Background Tray Residents Strip
+    // 1. Running Windows + Background Tray Residents Strip (supports Pin-to-Front, 2-row compact cap + Expand All!)
     const trays = Array.isArray(state.trayResidents) ? state.trayResidents : [];
     if (browsers.length > 0 || externals.length > 0 || trays.length > 0) {
-      const chips = [];
+      const pinnedKeys = getSpPinnedRunningKeys();
+      const pinRank = (k) => {
+        const i = pinnedKeys.indexOf(k);
+        return i >= 0 ? i : 9999;
+      };
+      const entries = [];
       browsers.forEach(b => {
-        const idx = pushRow({ kind: 'browser', win_id: b.win_id, title: b.title || '内置网页' });
-        chips.push(`
-          <div class="sp-run-chip ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
-            <span class="sp-run-dot"></span>
-            <span class="sp-run-name">🌐 ${escapeHtml(b.title || '内置网页')}</span>
-            <button class="sp-run-close" data-sp-close-web="${b.win_id}" title="关闭">×</button>
-          </div>`);
+        const pkey = `web:${(b.title || b.url || '内置网页').trim().toLowerCase()}`;
+        entries.push({ type: 'browser', pkey, b });
       });
-      externals.slice(0, 8).forEach(w => {
-        const idx = pushRow({ kind: 'running', hwnd: w.hwnd, title: w.title });
-        const ico = w.icon_path ? `<img class="sp-run-ico" src="${escapeHtml(mediaUrl(w.icon_path))}" alt="" />` : '';
-        chips.push(`
-          <div class="sp-run-chip ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}" title="${escapeHtml(w.title)}">
-            <span class="sp-run-dot"></span>
-            ${ico}
-            <span class="sp-run-name">${escapeHtml(w.title)}</span>
-            <button class="sp-run-close" data-sp-close-hwnd="${w.hwnd}" title="关闭窗口">×</button>
-          </div>`);
+      externals.forEach(w => {
+        const pkey = `app:${(w.process_name || w.title || '').trim().toLowerCase()}`;
+        entries.push({ type: 'running', pkey, w });
       });
-      trays.slice(0, 6).forEach((t, ti) => {
+      trays.forEach((t, ti) => {
+        const pkey = `tray:${(t.process_stem || t.display_name || '').trim().toLowerCase()}`;
+        entries.push({ type: 'tray', pkey, t, ti });
+      });
+      entries.sort((a, b) => pinRank(a.pkey) - pinRank(b.pkey));
+
+      const expanded = !!state.spRunningExpanded;
+      const chips = entries.map(ent => {
+        const isPinned = pinRank(ent.pkey) < 9999;
+        const pinBtn = `<button class="sp-run-pin" data-sp-pin-key="${escapeHtml(ent.pkey)}" title="${isPinned ? '取消固定' : '固定到前排'}">${isPinned ? '📌' : '📍'}</button>`;
+        if (ent.type === 'browser') {
+          const b = ent.b;
+          const idx = pushRow({ kind: 'browser', win_id: b.win_id, title: b.title || '内置网页' });
+          return `
+            <div class="sp-run-chip ${isPinned ? 'is-pinned' : ''} ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+              <span class="sp-run-dot"></span>
+              <span class="sp-run-name">🌐 ${escapeHtml(b.title || '内置网页')}</span>
+              ${pinBtn}
+              <button class="sp-run-close" data-sp-close-web="${b.win_id}" title="关闭">×</button>
+            </div>`;
+        }
+        if (ent.type === 'running') {
+          const w = ent.w;
+          const idx = pushRow({ kind: 'running', hwnd: w.hwnd, title: w.title });
+          const ico = w.icon_path ? `<img class="sp-run-ico" src="${escapeHtml(mediaUrl(w.icon_path))}" alt="" />` : '';
+          return `
+            <div class="sp-run-chip ${isPinned ? 'is-pinned' : ''} ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}" title="${escapeHtml(w.title)}">
+              <span class="sp-run-dot"></span>
+              ${ico}
+              <span class="sp-run-name">${escapeHtml(w.title)}</span>
+              ${pinBtn}
+              <button class="sp-run-close" data-sp-close-hwnd="${w.hwnd}" title="关闭窗口">×</button>
+            </div>`;
+        }
+        const t = ent.t;
         const idx = pushRow({ kind: 'tray', exe_path: t.exe_path, hidden_hwnd: t.hidden_hwnd, pids: t.pids, title: t.display_name });
         const ico = t.icon_path ? `<img class="sp-run-ico" src="${escapeHtml(mediaUrl(t.icon_path))}" alt="" />` : '';
-        chips.push(`
-          <div class="sp-run-chip is-tray ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}" title="后台驻留 · ${escapeHtml(t.hint || '')} · 点击唤出">
+        return `
+          <div class="sp-run-chip is-tray ${isPinned ? 'is-pinned' : ''} ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}" title="后台驻留 · ${escapeHtml(t.hint || '')} · 点击唤出">
             <span class="sp-run-dot"></span>
             ${ico}
             <span class="sp-run-name">${escapeHtml(t.display_name)} <small style="opacity:.65">后台</small></span>
-            <button class="sp-run-close" data-sp-quit-tray="${ti}" title="彻底退出后台进程">×</button>
-          </div>`);
+            ${pinBtn}
+            <button class="sp-run-close" data-sp-quit-tray="${ent.ti}" title="彻底退出后台进程">×</button>
+          </div>`;
       });
+      const totalRun = entries.length;
       sections.push(`
         <div class="sp-section">
           <div class="sp-sec-hdr">
             <span class="sp-sec-title">正在运行 (${browsers.length + externals.length})${trays.length > 0 ? ` · 后台托盘 (${trays.length})` : ''}</span>
-            ${(browsers.length + externals.length + trays.length) > 6 ? `<button class="sp-sec-more" data-sp-goto="running">查看全部 ›</button>` : ''}
+            <span class="sp-sec-actions">
+              ${totalRun > 5 ? `<button class="sp-sec-more" data-sp-toggle-running="1">${expanded ? '收起为两排 ▴' : `展开所有 (${totalRun}) ▾`}</button>` : ''}
+              <button class="sp-sec-more" data-sp-goto="running">列表视图 ›</button>
+            </span>
           </div>
-          <div class="sp-running-strip">${chips.join('')}</div>
+          <div class="sp-running-strip ${expanded ? '' : 'is-clamped'}" id="spRunningStrip">${chips.join('')}</div>
         </div>`);
     }
 
@@ -3098,6 +3299,21 @@ function renderQuickSearch() {
       }).join('');
       sections.push(`<div class="sp-section"><div class="sp-sec-hdr"><span class="sp-sec-title">常用软件与工具</span></div><div class="sp-poster-grid">${appCards}</div></div>`);
     }
+    const filtInstalled = installedApps
+      .map(a => ({ a, score: scoreInstalledAppMatch(a, q) }))
+      .filter(x => x.score > 0)
+      .sort((x, y) => y.score - x.score || x.a.title.localeCompare(y.a.title, 'zh-CN'))
+      .map(x => x.a);
+    if (filtInstalled.length > 0) {
+      const appTiles = filtInstalled.slice(0, q ? 36 : 48).map(a => {
+        const idx = pushRow({ kind: 'installed_app', path: a.target_path, title: a.title });
+        const ico = a.icon_path
+          ? `<img class="sr-thumb icon" style="width:26px;height:26px;border-radius:7px;flex-shrink:0;" src="${escapeHtml(mediaUrl(a.icon_path))}" alt="" />`
+          : `<span class="sp-sys-ico">⚡</span>`;
+        return `<div class="sp-sys-tile ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}" title="${escapeHtml(a.target_path)}">${ico}<div class="sp-sys-meta"><div class="sp-sys-title">${escapeHtml(a.title)}</div><div class="sp-sys-sub">本机应用</div></div></div>`;
+      }).join('');
+      sections.push(`<div class="sp-section"><div class="sp-sec-hdr"><span class="sp-sec-title">本机已安装应用 (${filtInstalled.length})</span></div><div class="sp-sys-grid">${appTiles}</div></div>`);
+    }
     const filtDeck = deckShortcuts.filter(d => !q || d.kw.includes(q) || d.title.toLowerCase().includes(q));
     const filtSys = sysShortcuts.filter(s => !q || s.kw.includes(q) || s.title.toLowerCase().includes(q));
     if (filtDeck.length > 0 || filtSys.length > 0) {
@@ -3185,8 +3401,43 @@ function renderQuickSearch() {
         </div>`);
     }
   });
+  // Build compact candidate catalog for DeepSeek semantic/typo fallback
+  const aiCatalog = [];
+  const aiLookup = new Map();
   allItems.forEach(it => {
-    if (it.title.toLowerCase().includes(q) || (it.subtitle || '').toLowerCase().includes(q) || (it.target || '').toLowerCase().includes(q)) {
+    const cid = `item:${it.id}`;
+    aiCatalog.push({ id: cid, n: it.title, k: it.kind });
+    aiLookup.set(cid, { kind: 'item', item: it });
+  });
+  installedApps.forEach(a => {
+    const cid = `app:${a.title}`;
+    aiCatalog.push({ id: cid, n: a.title, k: 'app' });
+    aiLookup.set(cid, { kind: 'installed_app', app: a });
+  });
+  drvList.forEach(drv => {
+    const cid = `drv:${drv.name}`;
+    aiCatalog.push({ id: cid, n: drv.name, k: 'driver' });
+    aiLookup.set(cid, { kind: 'driver', drv });
+  });
+  deckShortcuts.forEach(d => {
+    const cid = `deck:${d.cmd}`;
+    aiCatalog.push({ id: cid, n: d.title, k: 'tool' });
+    aiLookup.set(cid, { kind: 'deck_cmd', d });
+  });
+  sysShortcuts.forEach(s => {
+    const cid = `sys:${s.act}`;
+    aiCatalog.push({ id: cid, n: s.title, k: 'sys' });
+    aiLookup.set(cid, { kind: 'sys', s });
+  });
+
+  const shownAiKeys = new Set();
+  let localStrongHits = 0;
+
+  allItems.forEach(it => {
+    const sc = fuzzyScoreText(q, it.title, `${it.subtitle || ''} ${it.target || ''}`);
+    if (sc > 0) {
+      if (sc >= 70) localStrongHits++;
+      shownAiKeys.add(`item:${it.id}`);
       const idx = pushRow({ kind: 'item', item: it, title: it.title });
       const imgPath = it.cover_path || it.icon_path;
       const lead = imgPath
@@ -3194,11 +3445,92 @@ function renderQuickSearch() {
         : `<span class="sr-glyph">${it.kind === 'game' ? '🎮' : it.kind === 'web' ? '🌐' : '⚡'}</span>`;
       listHtml.push(`
         <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
-          <div class="sr-lead">${lead}<div class="sr-meta"><div class="sr-title">${escapeHtml(it.title)}</div><div class="sr-sub">${escapeHtml(kindLabel(it.kind))}${it.subtitle ? ' · ' + escapeHtml(it.subtitle) : ''}</div></div></div>
+          <div class="sr-lead">${lead}<div class="sr-meta"><div class="sr-title">${escapeHtml(it.title)}</div><div class="sr-sub">${escapeHtml(kindLabel(it.kind))}${it.subtitle ? ' · ' + escapeHtml(it.subtitle) : ''}${sc < 70 ? ' · 模糊纠错' : ''}</div></div></div>
           <span class="deck-mode-tag">打开</span>
         </div>`);
     }
   });
+  const installedHits = installedApps
+    .map(a => ({ a, score: scoreInstalledAppMatch(a, q) }))
+    .filter(x => x.score > 0)
+    .sort((x, y) => y.score - x.score || x.a.title.localeCompare(y.a.title, 'zh-CN'))
+    .slice(0, 10);
+  installedHits.forEach(({ a, score }) => {
+    if (score >= 70) localStrongHits++;
+    shownAiKeys.add(`app:${a.title}`);
+    const idx = pushRow({ kind: 'installed_app', path: a.target_path, title: a.title });
+    const lead = a.icon_path
+      ? `<img class="sr-thumb icon" src="${escapeHtml(mediaUrl(a.icon_path))}" alt="" />`
+      : `<span class="sr-glyph">⚡</span>`;
+    listHtml.push(`
+      <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+        <div class="sr-lead">${lead}<div class="sr-meta"><div class="sr-title">${escapeHtml(a.title)}</div><div class="sr-sub">本机已安装应用${score < 68 ? ' · 模糊纠错匹配' : ''}</div></div></div>
+        <span class="deck-mode-tag">${score < 68 ? '智能纠错' : '启动应用'}</span>
+      </div>`);
+  });
+
+  // DeepSeek semantic / fuzzy rescue results (cached or freshly returned!)
+  const aiMatches = spotlightAiCache.get(q) || [];
+  aiMatches.forEach(m => {
+    if (shownAiKeys.has(m.id)) return;
+    const entry = aiLookup.get(m.id);
+    if (!entry) return;
+    shownAiKeys.add(m.id);
+    if (entry.kind === 'installed_app') {
+      const a = entry.app;
+      const idx = pushRow({ kind: 'installed_app', path: a.target_path, title: a.title });
+      const lead = a.icon_path
+        ? `<img class="sr-thumb icon" src="${escapeHtml(mediaUrl(a.icon_path))}" alt="" />`
+        : `<span class="sr-glyph">⚡</span>`;
+      listHtml.push(`
+        <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div class="sr-lead">${lead}<div class="sr-meta"><div class="sr-title">${escapeHtml(a.title)}</div><div class="sr-sub">DeepSeek 语义联想 · ${escapeHtml(m.reason || '本机应用')}</div></div></div>
+          <span class="deck-mode-tag" style="color:#c4b5fd;border-color:rgba(167,139,250,0.42);">✦ DeepSeek</span>
+        </div>`);
+    } else if (entry.kind === 'item') {
+      const it = entry.item;
+      const idx = pushRow({ kind: 'item', item: it, title: it.title });
+      const imgPath = it.cover_path || it.icon_path;
+      const lead = imgPath
+        ? `<img class="sr-thumb ${it.cover_path ? '' : 'icon'}" src="${escapeHtml(mediaUrl(imgPath))}" alt="" />`
+        : `<span class="sr-glyph">✨</span>`;
+      listHtml.push(`
+        <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div class="sr-lead">${lead}<div class="sr-meta"><div class="sr-title">${escapeHtml(it.title)}</div><div class="sr-sub">DeepSeek 语义联想 · ${escapeHtml(m.reason || kindLabel(it.kind))}</div></div></div>
+          <span class="deck-mode-tag" style="color:#c4b5fd;border-color:rgba(167,139,250,0.42);">✦ DeepSeek</span>
+        </div>`);
+    } else if (entry.kind === 'driver') {
+      const drv = entry.drv;
+      const idx = pushRow({ kind: 'driver', url: drv.url, title: drv.name });
+      listHtml.push(`
+        <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div class="sr-lead"><span class="sr-glyph">${escapeHtml(drv.icon || '🎛️')}</span><div class="sr-meta"><div class="sr-title">${escapeHtml(drv.name)}</div><div class="sr-sub">DeepSeek 语义联想 · ${escapeHtml(m.reason || '外设驱动')}</div></div></div>
+          <span class="deck-mode-tag" style="color:#c4b5fd;border-color:rgba(167,139,250,0.42);">✦ DeepSeek</span>
+        </div>`);
+    } else if (entry.kind === 'deck_cmd') {
+      const d = entry.d;
+      const idx = pushRow({ kind: 'deck_cmd', cmd: d.cmd, title: d.title });
+      listHtml.push(`
+        <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div class="sr-lead"><span class="sr-glyph">${d.ico}</span><div class="sr-meta"><div class="sr-title">${escapeHtml(d.title)}</div><div class="sr-sub">DeepSeek 语义联想 · ${escapeHtml(m.reason || d.sub)}</div></div></div>
+          <span class="deck-mode-tag" style="color:#c4b5fd;border-color:rgba(167,139,250,0.42);">✦ DeepSeek</span>
+        </div>`);
+    } else if (entry.kind === 'sys') {
+      const s = entry.s;
+      const idx = pushRow({ kind: 'sys', action: s.act, title: s.title });
+      listHtml.push(`
+        <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div class="sr-lead"><span class="sr-glyph">${s.ico}</span><div class="sr-meta"><div class="sr-title">${escapeHtml(s.title)}</div><div class="sr-sub">DeepSeek 语义联想 · ${escapeHtml(m.reason || s.sub)}</div></div></div>
+          <span class="deck-mode-tag" style="color:#c4b5fd;border-color:rgba(167,139,250,0.42);">✦ DeepSeek</span>
+        </div>`);
+    }
+  });
+  if (q.length >= 2) {
+    scheduleSpotlightAiSearch(rawQ, aiCatalog, localStrongHits);
+    if (state.spotlightAiInFlightQuery === q && listHtml.length === 0) {
+      listHtml.push(`<div style="padding:8px 14px;font-size:12px;color:#c4b5fd;opacity:0.86;">✦ DeepSeek 正在语义模糊联想「${escapeHtml(rawQ)}」...</div>`);
+    }
+  }
   const histHits = visits.filter(rv => matchHistoryQuery(rv, q));
   histHits.sort((a, b) => Number(isConcreteVideoUrl(b.url)) - Number(isConcreteVideoUrl(a.url)));
   histHits.slice(0, 8).forEach(rv => {
@@ -3244,11 +3576,12 @@ function renderQuickSearch() {
     const targetUrl = looksLikeUrl
       ? (/^https?:\/\//i.test(rawQ) ? rawQ : `https://${rawQ}`)
       : `https://www.bing.com/search?q=${encodeURIComponent(rawQ)}`;
+    const incogMode = !!state.config?.settings?.browser_incognito_mode;
     const idx1 = pushRow({ kind: 'browse', url: targetUrl, title: rawQ });
     listHtml.push(`
       <div class="search-row ${idx1 === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx1}">
-        <div class="sr-lead"><span class="sr-glyph">${looksLikeUrl ? '🌐' : '🔍'}</span><div class="sr-meta"><div class="sr-title">${looksLikeUrl ? `打开网址：${escapeHtml(rawQ)}` : `内置浏览器搜：「${escapeHtml(rawQ)}」`}</div><div class="sr-sub">${escapeHtml(targetUrl)}</div></div></div>
-        <span class="deck-mode-tag">极速浏览</span>
+        <div class="sr-lead"><span class="sr-glyph">${incogMode ? '🕶' : (looksLikeUrl ? '🌐' : '🔍')}</span><div class="sr-meta"><div class="sr-title">${incogMode ? (looksLikeUrl ? `无痕打开网址：${escapeHtml(rawQ)}` : `无痕浏览器搜：「${escapeHtml(rawQ)}」`) : (looksLikeUrl ? `打开网址：${escapeHtml(rawQ)}` : `内置浏览器搜：「${escapeHtml(rawQ)}」`)}</div><div class="sr-sub">${incogMode ? '🕶 无痕模式已开 · 不留历史与 Cookie · ' : ''}${escapeHtml(targetUrl)}</div></div></div>
+        <span class="deck-mode-tag" ${incogMode ? 'style="color:#e9d5ff;border-color:rgba(192,132,252,0.55);"' : ''}>${incogMode ? '🕶 无痕直达' : '极速浏览'}</span>
       </div>`);
     if (!looksLikeUrl) {
       const idxAi = pushRow({ kind: 'ai', prompt: rawQ, title: rawQ });
@@ -3430,9 +3763,47 @@ document.getElementById('historyFilterRow')?.addEventListener('click', (e) => {
   });
   renderQuickSearch();
 });
+function getSpPinnedRunningKeys() {
+  try {
+    const arr = JSON.parse(localStorage.getItem('imdeck_sp_pinned_running') || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+function toggleSpPinnedRunningKey(key) {
+  if (!key) return false;
+  const cur = getSpPinnedRunningKeys();
+  const idx = cur.indexOf(key);
+  let pinnedNow = false;
+  if (idx >= 0) {
+    cur.splice(idx, 1);
+  } else {
+    cur.unshift(key);
+    pinnedNow = true;
+  }
+  try { localStorage.setItem('imdeck_sp_pinned_running', JSON.stringify(cur.slice(0, 32))); } catch {}
+  return pinnedNow;
+}
+
 document.getElementById('quickSearchResults')?.addEventListener('click', (e) => {
   const box = e.currentTarget;
   const rows = box?._rows || [];
+  const toggleRunBtn = e.target.closest('[data-sp-toggle-running]');
+  if (toggleRunBtn) {
+    e.stopPropagation();
+    state.spRunningExpanded = !state.spRunningExpanded;
+    renderQuickSearch();
+    return;
+  }
+  const pinRunBtn = e.target.closest('[data-sp-pin-key]');
+  if (pinRunBtn) {
+    e.stopPropagation();
+    const pinnedNow = toggleSpPinnedRunningKey(pinRunBtn.dataset.spPinKey);
+    showToast(pinnedNow ? '📌 已固定到「正在运行」前排' : '已取消固定');
+    renderQuickSearch();
+    return;
+  }
   const gotoBtn = e.target.closest('[data-sp-goto]');
   if (gotoBtn) {
     e.stopPropagation();
@@ -3984,8 +4355,15 @@ document.getElementById('wpSideCards')?.addEventListener('click', (e) => {
   }
 });
 document.getElementById('wpHomeResume')?.addEventListener('click', (e) => {
-  const url = e.currentTarget.dataset.resumeUrl;
-  if (url) post('open_url_edge_app', { url });
+  const btn = e.currentTarget;
+  const url = btn.dataset.resumeUrl;
+  if (url) {
+    post('open_web', {
+      item_id: btn.dataset.resumeItemId || 'builtin-browser',
+      url,
+      navigate_exact: true,
+    });
+  }
 });
 document.getElementById('wpClockHoverBar')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-clk-style]');
@@ -5376,29 +5754,55 @@ function pushHackerLine(tag, text) {
   }, 3200);
 })();
 
+state.pendingEvictingTodos = [];
+state.lastRenderedTodos = [];
+
 function renderTodos() {
   const listEl = document.getElementById('todoList');
   const badge = document.getElementById('todoCountBadge');
+  const capEl = document.getElementById('todoDailyCap');
   if (!listEl) return;
-  const todos = state.config?.todos || [];
+  const todos = (state.config?.todos || []).slice(0, 10);
   const pendingCount = todos.filter(t => !t.done).length;
   if (badge) badge.textContent = `${pendingCount} 项待办`;
+  if (capEl) capEl.textContent = `今日 ${todos.length}/10`;
 
-  if (todos.length === 0) {
-    listEl.innerHTML = '';
+  const currentIds = new Set(todos.map(t => t.id));
+  const evicting = (state.pendingEvictingTodos || []).filter(t => t && !currentIds.has(t.id));
+  state.pendingEvictingTodos = [];
+  state.lastRenderedTodos = todos.map(t => ({ ...t }));
+
+  if (todos.length === 0 && evicting.length === 0) {
+    listEl.innerHTML = `<div style="font-size:11.5px;color:rgba(148,163,184,0.68);text-align:center;padding:18px 6px;">今日待办已清空 · 每日零点自动刷新（最多保留 10 条）</div>`;
     return;
   }
-  listEl.innerHTML = todos.slice(0, 30).map(t => {
+
+  const renderRow = (t, extraCls = '', delayMs = 0) => {
     const isRunningAi = !t.done && String(t.id || '').startsWith('ai-task-');
+    const styleAttr = delayMs > 0 ? ` style="animation-delay:${delayMs}ms"` : '';
     return `
-    <div class="todo-card ${t.done ? 'done' : ''}">
+    <div class="todo-card ${t.done ? 'done' : ''} ${extraCls}" data-todo-id="${escapeHtml(t.id)}"${styleAttr}>
       <button class="todo-check-ring" data-toggle-todo="${escapeHtml(t.id)}" title="标记完成">${t.done ? '✓' : ''}</button>
       <span class="todo-card-text" title="${escapeHtml(t.text)}">${escapeHtml(t.text)}</span>
       ${isRunningAi ? `<span class="todo-running-pill">执行中</span>` : (!t.done ? `<button class="todo-ai-run" data-ai-todo="${escapeHtml(t.text)}" title="让 DeepSeek 规划并执行此待办">⚡</button>` : '')}
       <button class="todo-del" data-del-todo="${escapeHtml(t.id)}" title="删除">×</button>
     </div>
   `;
-  }).join('');
+  };
+
+  const activeHtml = todos.map(t => renderRow(t)).join('');
+  const evictHtml = evicting.map((t, idx) => renderRow(t, 'evicting', idx * 120)).join('');
+  listEl.innerHTML = activeHtml + evictHtml;
+
+  if (evicting.length > 0) {
+    const totalMs = 1420 + evicting.length * 120;
+    setTimeout(() => {
+      listEl.querySelectorAll('.todo-card.evicting').forEach(el => el.remove());
+      if (listEl.children.length === 0 && (state.config?.todos || []).length === 0) {
+        listEl.innerHTML = `<div style="font-size:11.5px;color:rgba(148,163,184,0.68);text-align:center;padding:18px 6px;">今日待办已清空 · 每日零点自动刷新（最多保留 10 条）</div>`;
+      }
+    }, totalMs);
+  }
 }
 
 function switchRightStageTab(tab) {
@@ -6905,6 +7309,10 @@ window.__onRustEvent = (msg) => {
     schedulePrewarmDesktopVideos();
   } else if (msg.type === 'desktop_fast_switch') {
     if (state.config?.settings) {
+      // Unpause immediately on intentional desktop switch so Alt+1/2/3 from any maximized app NEVER stalls on wpVideoHardPaused!
+      state.deckPaused = false;
+      state.wpVideoHardPaused = false;
+      document.body.classList.remove('is-paused');
       const prevModeId = state.config.settings.active_mode || '';
       const nextDeskId = msg.active_desktop_id || state.config.settings.active_desktop_id;
       const nextModeId = msg.active_mode || state.config.settings.active_mode;
@@ -7031,6 +7439,22 @@ window.__onRustEvent = (msg) => {
     state.fhRadarMode = false;
     state.fhSelectedIdx = 0;
     renderFileHubMain(true);
+  } else if (msg.type === 'spotlight_ai_result') {
+    const incomingQ = (msg.query || '').trim().toLowerCase();
+    if (state.spotlightAiInFlightQuery === incomingQ) {
+      state.spotlightAiInFlightQuery = '';
+    }
+    if (incomingQ) {
+      if (spotlightAiCache.size > 40) {
+        const firstKey = spotlightAiCache.keys().next().value;
+        if (firstKey !== undefined) spotlightAiCache.delete(firstKey);
+      }
+      spotlightAiCache.set(incomingQ, Array.isArray(msg.matches) ? msg.matches : []);
+    }
+    const curQ = (document.getElementById('quickSearchInput')?.value || '').trim().toLowerCase();
+    if (curQ && curQ === incomingQ && document.getElementById('searchModal')?.classList.contains('open')) {
+      renderQuickSearch();
+    }
   } else if (msg.type === 'spotlight_file_hits') {
     const incomingQ = (msg.query || '').trim().toLowerCase();
     const curQ = (document.getElementById('quickSearchInput')?.value || '').trim().toLowerCase();
@@ -7109,6 +7533,9 @@ window.__onRustEvent = (msg) => {
   } else if (msg.type === 'apps_result') {
     state.apps = msg.apps || [];
     renderApps();
+    if (document.getElementById('searchModal')?.classList.contains('open')) {
+      renderQuickSearch();
+    }
   } else if (msg.type === 'videos_result') {
     state.videos = msg.videos || [];
     renderVideoGrid();
@@ -7203,6 +7630,10 @@ window.__onRustEvent = (msg) => {
     if (Array.isArray(msg.styles)) state.displayStyles = msg.styles;
     if (msg.active_style_id !== undefined) state.activeDisplayStyleId = msg.active_style_id;
     renderDisplayStylesStrip();
+  } else if (msg.type === 'todo_evict_anim') {
+    if (Array.isArray(msg.evicted) && msg.evicted.length > 0) {
+      state.pendingEvictingTodos = msg.evicted;
+    }
   } else if (msg.type === 'agy_sessions_result') {
     renderAgySessionsDropdown(msg.sessions || [], !!msg.has_cua, !!msg.has_agy);
   } else if (msg.type === 'gemini_studio_status') {
@@ -7459,6 +7890,11 @@ window.__onRustEvent = (msg) => {
   } else if (msg.type === 'close_overview') {
     state.pendingOverviewConfirm = false;
     closeOverview(false);
+  } else if (msg.type === 'tray_residents_result') {
+    if (Array.isArray(msg.tray_residents)) {
+      state.trayResidents = msg.tray_residents;
+      renderHudTrayStrip();
+    }
   } else if (msg.type === 'running_windows_result') {
     state.runningWindows = msg.windows || [];
     state.browserWindows = msg.browser_windows || [];
@@ -8734,6 +9170,15 @@ document.getElementById('btnToggleMusicStory')?.addEventListener('click', (e) =>
 document.getElementById('btnToggleStoryHub')?.addEventListener('click', () => {
   applyMusicStoryEnabled(!musicStoryEnabled, true);
 });
+document.getElementById('btnToggleIncognitoHub')?.addEventListener('click', () => {
+  const next = !state.config?.settings?.browser_incognito_mode;
+  saveSettingsPatch({ browser_incognito_mode: next });
+  showToast(next ? '🕶 已开启全局无痕浏览（主舱与赛博斯打开的网页全部不留痕）' : '已关闭全局无痕浏览，恢复正常浏览');
+});
+document.getElementById('btnOpenIncognitoNow')?.addEventListener('click', () => {
+  toggleSettingsDrawer(false);
+  post('open_web', { item_id: 'builtin-browser', url: 'https://www.bing.com/', incognito: true });
+});
 document.getElementById('btnMuteMusicOnly')?.addEventListener('click', (e) => {
   e.stopPropagation();
   const btn = e.currentTarget;
@@ -8843,23 +9288,33 @@ function acquireWarmWpVideoSlot(url, muted) {
   const needsReload = target.dataset.wpUrl !== url
     || !target.getAttribute('src')
     || Boolean(target.error)
-    || target.networkState === 3;
+    || target.networkState === 3
+    || (target.readyState < 2 && target.networkState !== 2);
 
   if (needsReload) {
     target.dataset.wpUrl = url;
     state.wpSwitchYieldUntil = performance.now() + 260;
+    target.preload = 'auto';
     target.src = url;
     target.load();
   } else {
-    // Warm slot hit: if metadata-only probe stopped at readyState <= 1 without active buffering, kick load/play
     state.wpSwitchYieldUntil = performance.now() + 90;
   }
-  target.onloadeddata = () => {
+  const revealWhenReady = () => {
+    if (target.id !== 'bgMediaVideo') return;
+    target.classList.add('visible');
+    document.getElementById('bgMediaImg')?.classList.remove('visible');
+    if (!state.deckPaused && !state.wpVideoHardPaused) {
+      target.play().catch(() => {});
+      setTimeout(() => sampleWallpaperClockPalette(), 220);
+    }
+  };
+  target.onloadeddata = revealWhenReady;
+  target.oncanplay = revealWhenReady;
+  target.onplaying = () => {
     if (target.id === 'bgMediaVideo') {
+      target.classList.add('visible');
       document.getElementById('bgMediaImg')?.classList.remove('visible');
-      if (!state.deckPaused) {
-        setTimeout(() => sampleWallpaperClockPalette(), 220);
-      }
     }
   };
   return target;
@@ -8886,7 +9341,8 @@ function schedulePrewarmDesktopVideos() {
         standby.muted = true;
         standby.loop = true;
         standby.playsInline = true;
-        standby.preload = 'metadata';
+        // Preload first GOP frames from local 127.0.0.1 while paused so Alt+1/2/3 switches crossfade in 1 frame (readyState >= 2)!
+        standby.preload = 'auto';
         standby.dataset.wpUrl = url;
         standby.dataset.lru = String(++wpVideoPoolLruTick);
         standby.src = url;
@@ -8894,7 +9350,7 @@ function schedulePrewarmDesktopVideos() {
         layer.insertBefore(standby, anchor || null);
       }
     }
-  }, 850);
+  }, 650);
 }
 
 function applyGlobalWallpaperBackdrop(absPath, kind, previewFallbackPath = '') {
@@ -8903,6 +9359,7 @@ function applyGlobalWallpaperBackdrop(absPath, kind, previewFallbackPath = '') {
   const muted = state.config?.settings?.global_wallpaper_muted !== false;
   const effKind = kind || (/\.(mp4|webm|mov)$/i.test(absPath) ? 'video' : /\.html?$/i.test(absPath) ? 'web' : 'image');
   state._appliedWpSig = `${kind || ''}|${absPath || ''}`;
+  const effPreview = previewFallbackPath || resolveEffectiveWallpaper().previewPath || '';
 
   if (effKind === 'video') {
     if (bgWeb) { bgWeb.classList.remove('visible'); bgWeb.classList.add('hidden'); bgWeb.removeAttribute('src'); }
@@ -8910,29 +9367,25 @@ function applyGlobalWallpaperBackdrop(absPath, kind, previewFallbackPath = '') {
     if (!state.deckPaused) state.wpVideoHardPaused = false;
     const bgVid = acquireWarmWpVideoSlot(url, muted);
     if (bgVid.readyState >= 2) {
+      bgVid.classList.add('visible');
       bgImg.classList.remove('visible');
-    } else if (previewFallbackPath) {
-      // Zero-black-frame poster: show Workshop preview.gif/jpg while first 50Mbps I-frame buffers,
-      // then fade out automatically inside bgVid.onloadeddata / onplaying!
-      const posterUrl = mediaUrl(previewFallbackPath);
-      if (bgImg.getAttribute('src') !== posterUrl) bgImg.src = posterUrl;
-      bgImg.classList.add('visible');
     } else {
-      bgImg.classList.remove('visible');
+      // Keep undecoded video hidden behind instant poster until first frame is ready (zero black flash!)
+      bgVid.classList.remove('visible');
+      if (effPreview) {
+        const posterUrl = mediaUrl(effPreview);
+        if (bgImg.getAttribute('src') !== posterUrl) bgImg.src = posterUrl;
+        bgImg.classList.add('visible');
+      }
     }
-    bgVid.onplaying = () => {
-      if (bgVid.id === 'bgMediaVideo') bgImg.classList.remove('visible');
-    };
-    bgVid.classList.add('visible');
     const lockVidOn = interstellar.isLocked() && document.getElementById('interstellarLockVideo')?.classList.contains('visible');
     if (!state.wpVideoHardPaused && !lockVidOn) {
-      if (bgVid.readyState === 0) {
-        try { bgVid.load(); } catch (_) {}
-      }
       bgVid.play().catch(() => {
         if (bgVid.readyState < 2 && !bgVid.error) {
           bgVid.addEventListener('canplay', () => {
             if (bgVid.id === 'bgMediaVideo' && !state.wpVideoHardPaused) {
+              bgVid.classList.add('visible');
+              bgImg.classList.remove('visible');
               bgVid.play().catch(() => {});
             }
           }, { once: true });
@@ -8948,7 +9401,7 @@ function applyGlobalWallpaperBackdrop(absPath, kind, previewFallbackPath = '') {
               bgVid.play().catch(() => {});
             } catch (_) {}
           }
-        }, 900);
+        }, 700);
       }
     }
   } else if (effKind === 'web') {
@@ -9532,8 +9985,17 @@ setInterval(() => {
   if (state.wpVideoHardPaused) return;
   if (interstellar.isLocked() && document.getElementById('interstellarLockVideo')?.classList.contains('visible')) return;
   const bgVid = document.getElementById('bgMediaVideo');
-  if (bgVid && bgVid.classList.contains('visible') && bgVid.src && bgVid.paused) {
-    bgVid.play().catch(() => {});
+  if (bgVid && bgVid.src) {
+    if (bgVid.readyState >= 2 && !bgVid.classList.contains('visible')) {
+      bgVid.classList.add('visible');
+      document.getElementById('bgMediaImg')?.classList.remove('visible');
+    }
+    if (bgVid.readyState < 2 && bgVid.networkState !== 2 && !state.deckPaused) {
+      try { bgVid.preload = 'auto'; bgVid.load(); } catch (_) {}
+    }
+    if (bgVid.classList.contains('visible') && bgVid.paused) {
+      bgVid.play().catch(() => {});
+    }
   }
 }, 1400);
 
@@ -11993,3 +12455,11 @@ function handleGeminiTtsResult(msg) {
 }
 
 document.getElementById('btnGeminiTtsRun')?.addEventListener('click', submitGeminiTts);
+
+// Background warm-up: pre-index all installed Start Menu & Desktop apps so Win Spotlight finds WeChat/QQ/Chrome/etc. in 0ms!
+setTimeout(() => {
+  if (!state._appsScanRequested) {
+    state._appsScanRequested = true;
+    post('scan_apps');
+  }
+}, 1800);

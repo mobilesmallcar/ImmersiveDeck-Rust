@@ -41,13 +41,14 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, CallWindowProcW, EnumWindows, FindWindowExW, GetAncestor, GetClassLongPtrW,
-    GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetIconInfo, GetWindowLongW, GetWindowRect,
+    GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetIconInfo, GetSystemMetrics, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsChild, IsIconic, IsWindow, IsWindowVisible,
     IsZoomed, PostMessageW, SendMessageTimeoutW, SetClassLongPtrW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowLongW, SetWindowPos, SetWindowTextW, ShowWindow, ShowWindowAsync,
-    SwitchToThisWindow, SystemParametersInfoW, GA_ROOTOWNER, GCLP_HBRBACKGROUND, GCLP_HICON, GCLP_HICONSM,
+    SwitchToThisWindow, SystemParametersInfoW, GA_ROOT, GA_ROOTOWNER, GCLP_HBRBACKGROUND, GCLP_HICON, GCLP_HICONSM,
     GWLP_WNDPROC, GWL_EXSTYLE, GWL_STYLE, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP,
     HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICON_SMALL2, ICONINFO, RI_KEY_BREAK, SMTO_ABORTIFHUNG,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     SPIF_SENDCHANGE, SPI_SETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
     SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPOS, WM_CLOSE, WM_GETICON,
@@ -70,6 +71,7 @@ static SCREENSHOT_HK_CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock:
 static SYSMON_HK_CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static FILEHUB_HK_CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static SNAP_HK_CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static CLIPBOARD_HK_CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static WIN_SEARCH_CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static WIN_SEARCH_ENABLED: AtomicBool = AtomicBool::new(true);
 static WIN_SEARCH_SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
@@ -99,6 +101,7 @@ static SCREENSHOT_HK_DETECTOR: Mutex<RawHotkeyDetector> = Mutex::new(RawHotkeyDe
 static SYSMON_HK_DETECTOR: Mutex<RawHotkeyDetector> = Mutex::new(RawHotkeyDetector::default_alt_g());
 static FILEHUB_HK_DETECTOR: Mutex<RawHotkeyDetector> = Mutex::new(RawHotkeyDetector::default_alt_e());
 static SNAP_HK_DETECTOR: Mutex<RawHotkeyDetector> = Mutex::new(RawHotkeyDetector::default_alt_w());
+static CLIPBOARD_HK_DETECTOR: Mutex<RawHotkeyDetector> = Mutex::new(RawHotkeyDetector::default_alt_v());
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 
 const VK_TAB_U16: u16 = 0x09;
@@ -815,6 +818,16 @@ where
     let _ = SNAP_HK_CALLBACK.set(Box::new(on_trigger));
 }
 
+pub fn set_clipboard_raw_hotkey_callback<F>(spec: &str, on_trigger: F)
+where
+    F: Fn() + Send + Sync + 'static,
+{
+    if let Ok(mut d) = CLIPBOARD_HK_DETECTOR.lock() {
+        d.configure(spec);
+    }
+    let _ = CLIPBOARD_HK_CALLBACK.set(Box::new(on_trigger));
+}
+
 /// Pure keyboard-state machine for hook-free Raw Input (`WM_INPUT`) Win+D detection.
 #[derive(Debug, Clone, Copy)]
 pub struct WinDDetector {
@@ -1066,6 +1079,15 @@ unsafe extern "system" fn imdeck_wndproc(
                         .unwrap_or(false);
                     if snap_hk {
                         if let Some(cb) = SNAP_HK_CALLBACK.get() {
+                            cb();
+                        }
+                    }
+                    let cb_hk = CLIPBOARD_HK_DETECTOR
+                        .lock()
+                        .map(|mut d| d.on_key_verified(kb.VKey, is_break, is_injected, os_alt, os_ctrl, os_shift, os_win))
+                        .unwrap_or(false);
+                    if cb_hk {
+                        if let Some(cb) = CLIPBOARD_HK_CALLBACK.get() {
                             cb();
                         }
                     }
@@ -1337,6 +1359,12 @@ where
             let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, imdeck_wndproc as *const () as isize);
             ORIG_WNDPROC.store(prev, Ordering::Relaxed);
         }
+        let _ = windows::Win32::UI::WindowsAndMessaging::ChangeWindowMessageFilterEx(
+            hwnd,
+            crate::alttab_bridge::WM_DECK_ALTTAB_BRIDGE,
+            windows::Win32::UI::WindowsAndMessaging::MSGFLT_ALLOW,
+            None,
+        );
         let rid = RAWINPUTDEVICE {
             usUsagePage: 0x01, // HID_USAGE_PAGE_GENERIC
             usUsage: 0x06,     // HID_USAGE_GENERIC_KEYBOARD
@@ -2156,25 +2184,10 @@ pub fn send_nav_shortcut(kind: &str) {
     }
 }
 
-/// Copies UTF-8 text cleanly into the Windows clipboard via PowerShell `Set-Clipboard` (zero unsafe GlobalAlloc pitfalls).
+/// Copies UTF-8 text losslessly into the Windows clipboard via native Win32 `CF_UNICODETEXT` (<1ms).
+/// Avoids PowerShell 5.1 stdin GBK (CP936) decoding mojibake on Chinese text, emojis, and kaomoji!
 pub fn copy_text_to_clipboard(text: &str) {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
-    if let Ok(mut child) = Command::new("powershell.exe")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", "$input | Set-Clipboard"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-    {
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            let _ = stdin.write_all(text.as_bytes());
-        }
-        let _ = child.wait();
-    }
+    let _ = crate::clipboard_mgr::write_text_to_clipboard_fast(text);
 }
 
 fn wide_z(s: &str) -> Vec<u16> {
@@ -2221,7 +2234,12 @@ pub fn is_non_game_desktop_stem(stem: &str) -> bool {
     let low = stem.trim().to_ascii_lowercase();
     matches!(
         low.as_str(),
-        "explorer"
+        "immersivedeck"
+            | "immersive-deck"
+            | "immersive_deck"
+            | "deck-alttab"
+            | "deck_alttab"
+            | "explorer"
             | "startmenuexperiencehost"
             | "searchhost"
             | "shellexperiencehost"
@@ -4064,7 +4082,6 @@ unsafe fn enumerate_all_windows_trays() -> (Vec<HWND>, Option<HWND>) {
     (trays, explorer_primary.or(first_primary))
 }
 
-static TASKBAR_FAST_GUARD_TICK: AtomicU64 = AtomicU64::new(0);
 
 /// Ultra-fast (<0.01ms) guard: if Windows Explorer re-showed Shell_TrayWnd or re-shrank the desktop
 /// work area (e.g. after Alt+Tab from a fullscreen game or wake from sleep), hide & reclaim immediately.
@@ -4078,9 +4095,9 @@ pub fn ensure_windows_taskbar_hidden_fast() {
                 any_was_visible = true;
             }
         }
-        let tick = TASKBAR_FAST_GUARD_TICK.fetch_add(1, Ordering::Relaxed);
-        if any_was_visible || tick % 15 == 0 {
-            sync_workarea_for_taskbar_ext(false, primary_hwnd, any_was_visible);
+        // Only re-sync work area when the taskbar actually became visible again (avoid 15s SPI_SETWORKAREA flashes during drags!)
+        if any_was_visible {
+            sync_workarea_for_taskbar_ext(false, primary_hwnd, true);
         }
     }
 }
@@ -4845,20 +4862,38 @@ pub fn show_top_hud_overlay_top_right(hwnd: HWND, offset_x: i32, offset_y: i32) 
 
 pub fn compute_side_cards_rect(mon: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
     let (mx, my, mw, mh) = mon;
-    let scale = (mw as f32 / 1920.0).clamp(1.0, 1.45);
-    let w = (268.0 * scale).round() as i32;
-    let h = (420.0 * scale).round().min((mh - 120).max(320) as f32) as i32;
-    let x = mx + mw - w - (8.0 * scale).round() as i32;
-    let y = my + ((mh - h) / 2).max(40);
+    let scale = (mw as f32 / 1920.0).clamp(1.0, 1.35);
+    // Generous transparent gutter around cards so drop-shadows fade to 0% alpha well inside HWND edges (zero grey frame!)
+    let w = (324.0 * scale).round() as i32;
+    let h = (468.0 * scale).round().min((mh - 96).max(340) as f32) as i32;
+    let x = mx + mw - w - (4.0 * scale).round() as i32;
+    let y = my + ((mh - h) / 2).max(28);
     (x, y, w, h)
 }
 
 /// Anchors the frameless transparent Right-Edge 3D Floating Cards overlay at system topmost level
-/// (`WS_EX_NOACTIVATE | HWND_TOPMOST`) so it floats above normal desktop apps (and auto-hides in games!).
+/// (`WS_EX_LAYERED | WS_EX_NOACTIVATE | HWND_TOPMOST`) so it floats above normal desktop apps (and auto-hides in games!).
 pub fn show_side_cards_overlay_right_edge(hwnd: HWND) -> (i32, i32) {
     let (sx, sy, sw, sh) = compute_side_cards_rect(cursor_monitor_rect());
     unsafe {
         apply_transparent_topmost_overlay_style(hwnd, true);
+        // WS_EX_LAYERED switches to pure per-pixel DirectComposition alpha — permanently eliminates the
+        // Windows 11 grey translucent DWM glass frame/border visible over dark Home wallpapers!
+        // (Keep WITHOUT WS_EX_TRANSPARENT so cards stay clickable, hoverable, and wheel-scrollable!)
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let target_ex = (ex & !(WS_EX_TRANSPARENT.0 as i32))
+            | ((WS_EX_LAYERED.0 | WS_EX_NOACTIVATE.0) as i32);
+        if ex != target_ex {
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, target_ex);
+        }
+        // Explicitly disable Win11 DWM system backdrop (DWMSBT_NONE = 1) so DWM never paints a grey sheet.
+        let no_backdrop: u32 = 1;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(38),
+            &no_backdrop as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let _ = SetWindowPos(
             hwnd,
@@ -4882,10 +4917,35 @@ pub fn hide_overlay_window(hwnd: HWND) {
 
 /// Shows the fullscreen topmost Screenshot Studio overlay aligned to exact physical monitor coordinates
 /// and acquires keyboard focus so ESC / Enter / Ctrl+Z / tool hotkeys respond immediately.
+/// CRITICAL: Never attach `GetShellWindow()` (Progman) as `GWLP_HWNDPARENT` here — Progman-owned
+/// windows are trapped in the desktop Z-band behind normal apps!
 pub fn show_screenshot_overlay_fullscreen(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     unsafe {
-        apply_toolwindow_overlay_style(hwnd);
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let cur_parent = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+            hwnd,
+            windows::Win32::UI::WindowsAndMessaging::GWLP_HWNDPARENT,
+        );
+        if cur_parent != 0 {
+            let _ = SetWindowLongPtrW(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::GWLP_HWNDPARENT,
+                0,
+            );
+        }
+        let popup_style = (WS_POPUP.0 | WS_CLIPCHILDREN.0 | WS_CLIPSIBLINGS.0) as i32;
+        if GetWindowLongW(hwnd, GWL_STYLE) != popup_style {
+            let _ = SetWindowLongW(hwnd, GWL_STYLE, popup_style);
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let top_ex = (ex
+            & !((WS_EX_APPWINDOW.0
+                | WS_EX_WINDOWEDGE.0
+                | WS_EX_CLIENTEDGE.0
+                | WS_EX_DLGMODALFRAME.0) as i32))
+            | ((WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as i32);
+        if ex != top_ex {
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, top_ex);
+        }
         let _ = SetWindowPos(
             hwnd,
             HWND_TOPMOST,
@@ -4895,6 +4955,8 @@ pub fn show_screenshot_overlay_fullscreen(hwnd: HWND, x: i32, y: i32, w: i32, h:
             h,
             SWP_FRAMECHANGED | SWP_SHOWWINDOW,
         );
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = BringWindowToTop(hwnd);
         force_foreground(hwnd);
     }
 }
@@ -4942,16 +5004,367 @@ pub fn resize_pin_window_centered(hwnd: HWND, new_w: i32, new_h: i32) -> (i32, i
     (w, h)
 }
 
-/// Shows the VisionOS Win+V Clipboard Studio centered on the cursor monitor with keyboard focus.
-pub fn show_clipboard_overlay_centered(hwnd: HWND) -> (i32, i32) {
+/// Applies Windows 11 native DWM dark immersive titlebar (`#0B0E12` obsidian caption + crisp light text)
+/// to an external window (such as Edge `--app` WebHID driver / Gemini Ultra / 4K Cinema windows).
+pub fn apply_dark_immersive_titlebar(hwnd: HWND) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        if !IsWindow(hwnd).as_bool() {
+            return;
+        }
+        let dark_mode: u32 = 1;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20), // DWMWA_USE_IMMERSIVE_DARK_MODE
+            &dark_mode as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let caption_color: u32 = 0x0012_0E0B; // COLORREF 0x00BBGGRR -> #0B0E12 obsidian
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(35), // DWMWA_CAPTION_COLOR
+            &caption_color as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let text_color: u32 = 0x00FC_FAF8; // #F8FAFC crisp off-white
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(36), // DWMWA_TEXT_COLOR
+            &text_color as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let border_color: u32 = 0x0026_1C16; // #161C26 subtle dark border
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &border_color as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = SetWindowPos(
+            hwnd,
+            HWND::default(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+/// Lists all currently visible top-level Microsoft Edge (`msedge.exe`) window HWNDs.
+pub fn snapshot_visible_edge_hwnds() -> Vec<isize> {
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 {
+            if let Some(exe) = query_process_exe(pid) {
+                let stem = Path::new(&exe)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                if stem.eq_ignore_ascii_case("msedge") {
+                    let list = &mut *(lparam.0 as *mut Vec<isize>);
+                    list.push(hwnd.0 as isize);
+                }
+            }
+        }
+        BOOL(1)
+    }
+    let mut out = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut out as *mut Vec<isize> as isize));
+    }
+    out
+}
+
+/// Watches briefly for a newly spawned Edge `--app` window (not in `prev_hwnds`) and applies
+/// Windows 11 dark immersive titlebar chrome so WebHID driver / Gemini Ultra / 4K Cinema windows
+/// blend seamlessly without a harsh white top bar.
+pub fn spawn_dark_titlebar_watcher_for_new_edge(prev_hwnds: Vec<isize>) {
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut styled: Vec<isize> = Vec::new();
+        while started.elapsed() < std::time::Duration::from_secs(4) {
+            let cur = snapshot_visible_edge_hwnds();
+            for h in cur {
+                if !prev_hwnds.contains(&h) && !styled.contains(&h) {
+                    apply_dark_immersive_titlebar(HWND(h as *mut _));
+                    styled.push(h);
+                }
+            }
+            if !styled.is_empty() {
+                // Re-apply once after Edge finishes initial navigation/maximize so caption color sticks
+                std::thread::sleep(std::time::Duration::from_millis(380));
+                for &h in &styled {
+                    apply_dark_immersive_titlebar(HWND(h as *mut _));
+                }
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(65));
+        }
+    });
+}
+
+static OS_MOVESIZE_ACTIVE: AtomicBool = AtomicBool::new(false);
+static WIN_EVENT_ON_CHANGED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static WIN_EVENT_ON_DRAG: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
+static WIN_EVENT_LAST_FIRE_MS: AtomicU64 = AtomicU64::new(0);
+static WIN_EVENT_WAKE: OnceLock<(Mutex<u64>, std::sync::Condvar)> = OnceLock::new();
+
+#[link(name = "user32")]
+extern "system" {
+    fn SetWinEventHook(
+        event_min: u32,
+        event_max: u32,
+        hmod_win_event_proc: isize,
+        pfn_win_event_proc: unsafe extern "system" fn(isize, u32, HWND, i32, i32, u32, u32),
+        id_process: u32,
+        id_thread: u32,
+        dw_flags: u32,
+    ) -> isize;
+    fn UnhookWinEvent(h_win_event_hook: isize) -> i32;
+}
+
+/// Returns `true` when the OS pushed `EVENT_SYSTEM_MOVESIZESTART` (works across Admin/UIPI apps like WeGame!).
+pub fn is_os_window_movesize_active() -> bool {
+    OS_MOVESIZE_ACTIVE.load(Ordering::Relaxed)
+}
+
+#[inline]
+fn notify_window_lifecycle_changed_fast() {
+    let now = raw_monotonic_ms();
+    let prev = WIN_EVENT_LAST_FIRE_MS.load(Ordering::Relaxed);
+    // Leading-edge <0.1ms instant dispatch: first OS event fires immediately with ZERO sleep!
+    if now.saturating_sub(prev) >= 16
+        && WIN_EVENT_LAST_FIRE_MS
+            .compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    {
+        if let Some(cb) = WIN_EVENT_ON_CHANGED.get() {
+            cb();
+        }
+    }
+    // Also wake the Condvar trailing-edge worker so multi-event bursts (e.g. Explorer HIDE + DESTROY)
+    // emit one crisp settled refresh ~20ms later with 0% idle CPU.
+    if let Some((lock, cvar)) = WIN_EVENT_WAKE.get() {
+        if let Ok(mut seq) = lock.lock() {
+            *seq = seq.wrapping_add(1);
+            cvar.notify_one();
+        }
+    }
+}
+
+unsafe extern "system" fn win_event_callback(
+    _hook: isize,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _event_thread: u32,
+    _event_time: u32,
+) {
+    const EVENT_SYSTEM_MOVESIZESTART: u32 = 0x000A;
+    const EVENT_SYSTEM_MOVESIZEEND: u32 = 0x000B;
+    const EVENT_SYSTEM_MINIMIZESTART: u32 = 0x0016;
+    const EVENT_SYSTEM_MINIMIZEEND: u32 = 0x0017;
+    const EVENT_OBJECT_CREATE: u32 = 0x8000;
+    const EVENT_OBJECT_DESTROY: u32 = 0x8001;
+    const EVENT_OBJECT_SHOW: u32 = 0x8002;
+    const EVENT_OBJECT_HIDE: u32 = 0x8003;
+    const EVENT_OBJECT_CLOAKED: u32 = 0x8017;
+    const EVENT_OBJECT_UNCLOAKED: u32 = 0x8018;
+
+    match event {
+        EVENT_SYSTEM_MOVESIZESTART => {
+            OS_MOVESIZE_ACTIVE.store(true, Ordering::Relaxed);
+            if let Some(cb) = WIN_EVENT_ON_DRAG.get() {
+                cb(true);
+            }
+        }
+        EVENT_SYSTEM_MOVESIZEEND => {
+            OS_MOVESIZE_ACTIVE.store(false, Ordering::Relaxed);
+            if let Some(cb) = WIN_EVENT_ON_DRAG.get() {
+                cb(false);
+            }
+        }
+        EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => {
+            notify_window_lifecycle_changed_fast();
+        }
+        EVENT_OBJECT_CREATE
+        | EVENT_OBJECT_DESTROY
+        | EVENT_OBJECT_SHOW
+        | EVENT_OBJECT_HIDE
+        | EVENT_OBJECT_CLOAKED
+        | EVENT_OBJECT_UNCLOAKED => {
+            // Only care about real top-level windows (OBJID_WINDOW = 0, CHILDID_SELF = 0)
+            if id_object == 0 && id_child == 0 && !hwnd.0.is_null() {
+                // Use GA_ROOT (not GA_ROOTOWNER) so owned top-level dialogs & Explorer windows match too.
+                if event == EVENT_OBJECT_DESTROY || GetAncestor(hwnd, GA_ROOT) == hwnd {
+                    notify_window_lifecycle_changed_fast();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Starts an out-of-context OS `SetWinEventHook` listener (`WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS`).
+/// Zero DLL injection (anti-cheat safe) and zero polling: leading-edge <1ms dispatch on the first OS event
+/// plus a Condvar-driven ~20ms trailing settle beat for multi-event bursts (0% idle CPU).
+pub fn start_window_event_watcher<F1, F2>(on_windows_changed: F1, on_drag_state: F2)
+where
+    F1: Fn() + Send + Sync + 'static,
+    F2: Fn(bool) + Send + Sync + 'static,
+{
+    let _ = WIN_EVENT_ON_CHANGED.set(Box::new(on_windows_changed));
+    let _ = WIN_EVENT_ON_DRAG.set(Box::new(on_drag_state));
+    let _ = WIN_EVENT_WAKE.set((Mutex::new(0u64), std::sync::Condvar::new()));
+
+    // Zero-polling Condvar trailing-edge worker: sleeps completely blocked until an OS WinEvent wakes it,
+    // then emits 1 final settled refresh ~20ms after the burst finishes (catches slow-teardown windows like Explorer).
+    std::thread::spawn(|| {
+        let Some((lock, cvar)) = WIN_EVENT_WAKE.get() else {
+            return;
+        };
+        let mut last_seq = 0u64;
+        loop {
+            let mut guard = match lock.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            while *guard == last_seq {
+                guard = match cvar.wait(guard) {
+                    Ok(g) => g,
+                    Err(_) => return,
+                };
+            }
+            let target_seq = *guard;
+            drop(guard);
+            // Short 22ms trailing settle window so teardown completes (e.g. CabinetWClass HIDE -> DESTROY)
+            std::thread::sleep(std::time::Duration::from_millis(22));
+            if let Ok(g) = lock.lock() {
+                last_seq = *g;
+            } else {
+                last_seq = target_seq;
+            }
+            WIN_EVENT_LAST_FIRE_MS.store(raw_monotonic_ms(), Ordering::Relaxed);
+            if let Some(cb) = WIN_EVENT_ON_CHANGED.get() {
+                cb();
+            }
+        }
+    });
+
+    // Dedicated OS WinEvent message pump thread (0% idle CPU while blocked in GetMessageW!)
+    std::thread::spawn(|| {
+        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, TranslateMessage, MSG};
+        const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
+        const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
+        const FLAGS: u32 = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        unsafe {
+            let h1 = SetWinEventHook(0x000A, 0x000B, 0, win_event_callback, 0, 0, FLAGS);
+            let h2 = SetWinEventHook(0x0016, 0x0017, 0, win_event_callback, 0, 0, FLAGS);
+            let h3 = SetWinEventHook(0x8000, 0x8003, 0, win_event_callback, 0, 0, FLAGS);
+            let h4 = SetWinEventHook(0x8017, 0x8018, 0, win_event_callback, 0, 0, FLAGS);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if h1 != 0 { let _ = UnhookWinEvent(h1); }
+            if h2 != 0 { let _ = UnhookWinEvent(h2); }
+            if h3 != 0 { let _ = UnhookWinEvent(h3); }
+            if h4 != 0 { let _ = UnhookWinEvent(h4); }
+        }
+    });
+}
+
+/// Returns `(left, top, right, bottom)` screen rect of a window, or `None` if unavailable.
+/// Works across all integrity levels (including elevated Admin apps like WeGame where UIPI hides `GetAsyncKeyState`).
+pub fn get_window_rect_tuple(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
+    if hwnd.0.is_null() {
+        return None;
+    }
+    unsafe {
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_ok() {
+            Some((r.left, r.top, r.right, r.bottom))
+        } else {
+            None
+        }
+    }
+}
+
+/// Returns `true` when the active foreground thread is inside a Win32 move/resize modal loop (`GUI_INMOVESIZE`).
+pub fn is_foreground_in_movesize() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO, GUI_INMOVESIZE};
+    unsafe {
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(0, &mut info).is_ok() {
+            (info.flags.0 & GUI_INMOVESIZE.0) != 0
+        } else {
+            false
+        }
+    }
+}
+
+/// Returns the current physical screen top-left coordinates `(x, y)` of a window.
+pub fn get_window_top_left(hwnd: HWND) -> Option<(i32, i32)> {
+    unsafe {
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_ok() {
+            Some((r.left, r.top))
+        } else {
+            None
+        }
+    }
+}
+
+/// Shows the compact borderless VisionOS Alt+V Clipboard Studio at a saved pinned position (clamped safely on-screen)
+/// or centered on the cursor monitor when `saved_pos` is `None`.
+pub fn show_clipboard_overlay_at(hwnd: HWND, saved_pos: Option<(i32, i32)>) -> (i32, i32) {
     let (mx, my, mw, mh) = cursor_monitor_rect();
-    let scale = (mw as f32 / 1920.0).clamp(1.0, 1.55);
-    let w = ((440.0 * scale).round() as i32).min(mw - 48);
-    let h = ((580.0 * scale).round() as i32).min(mh - 72);
-    let x = mx + (mw - w) / 2;
-    let y = my + (mh - h) / 2;
+    let scale = (mw as f32 / 1920.0).clamp(1.0, 1.12);
+    let w = ((392.0 * scale).round() as i32).min(mw - 48);
+    let h = ((536.0 * scale).round() as i32).min(mh - 72);
+    let (x, y) = if let Some((sx, sy)) = saved_pos {
+        unsafe {
+            let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(mw);
+            let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(mh);
+            let clamped_x = sx.clamp(vx + 8, (vx + vw - w - 8).max(vx + 8));
+            let clamped_y = sy.clamp(vy + 8, (vy + vh - h - 8).max(vy + 8));
+            (clamped_x, clamped_y)
+        }
+    } else {
+        (mx + (mw - w) / 2, my + (mh - h) / 2)
+    };
     unsafe {
         apply_transparent_topmost_overlay_style(hwnd, false);
+        // Enable native Win11 rounded corners + disable outer DWM border line (zero grey square frame!)
+        let corner_round: u32 = 2; // DWMWCP_ROUND
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner_round as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let no_border: u32 = 0xFFFFFFFE; // DWMWA_COLOR_NONE
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &no_border as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetWindowPos(
             hwnd,
@@ -4966,6 +5379,11 @@ pub fn show_clipboard_overlay_centered(hwnd: HWND) -> (i32, i32) {
         force_foreground(hwnd);
     }
     (w, h)
+}
+
+/// Shows the compact borderless VisionOS Alt+V Clipboard Studio centered on the cursor monitor.
+pub fn show_clipboard_overlay_centered(hwnd: HWND) -> (i32, i32) {
+    show_clipboard_overlay_at(hwnd, None)
 }
 
 /// Shows the floating VisionOS Long-Screenshot control bar right below/above the capture region (NOACTIVATE so target window keeps scroll focus!).

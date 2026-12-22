@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Clean-room, ultra-lightweight (~2.5 MB RAM, zero UI/WebView2) `Alt + Tab` micro-bridge for `ImmersiveDeck`.
-//! Keeps `ImmersiveDeck.exe` 100% free of `WH_KEYBOARD_LL` hooks (Vanguard anti-cheat safety),
-//! automatically passes `Alt + Tab` through untouched inside fullscreen games or when `ImmersiveDeck` is closed,
-//! and self-terminates immediately when its parent `ImmersiveDeck.exe` exits.
+//! Clean-room, ultra-lightweight (~2.5 MB RAM, zero UI/WebView2) `Alt + Tab` & `Win + Tab`
+//! micro-bridge for `ImmersiveDeck`.
+//! - Keeps `ImmersiveDeck.exe` 100% free of `WH_KEYBOARD_LL` hooks (Vanguard/ACE anti-cheat safety)
+//! - Intercepts both `Alt + Tab` and `Win + Tab` natively without requiring PowerToys
+//! - Passes through 100% untouched inside fullscreen games or when `ImmersiveDeck` is closed
+//! - Self-terminates immediately when its parent `ImmersiveDeck.exe` exits.
 
 use immersive_deck::alttab_bridge::{
     AltTabHookMachine, BridgeAction, HookDisposition, WM_DECK_ALTTAB_BRIDGE,
@@ -23,15 +25,17 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    keybd_event, GetAsyncKeyState, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU, VK_SHIFT,
+    keybd_event, GetAsyncKeyState, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_LMENU, VK_LSHIFT,
+    VK_LWIN, VK_MENU, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetMessageW,
-    GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsWindow, KillTimer, PostMessageW,
-    PostQuitMessage, RegisterClassW, SetTimer, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, GWL_EXSTYLE, HHOOK, HWND_MESSAGE, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
-    WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-    WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
+    GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindow, KillTimer, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, HHOOK, HWND_MESSAGE,
+    KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW,
+    WS_EX_TOOLWINDOW,
 };
 
 static HOST_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -74,10 +78,6 @@ fn discover_host_hwnd() -> isize {
         if pid == 0 || pid == ctx.my_pid {
             return BOOL(1);
         }
-        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        if (ex & WS_EX_TOOLWINDOW.0) != 0 {
-            return BOOL(1);
-        }
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return BOOL(1);
         };
@@ -104,11 +104,15 @@ fn discover_host_hwnd() -> isize {
             } else {
                 String::new()
             };
-            if title.contains("Immersive Deck") || ctx.found == 0 {
+            // Note: ImmersiveDeck's main desktop HWND carries WS_EX_TOOLWINDOW (0x90) in desktop_mode
+            // so its title ("ImmersiveDeck" / "Immersive Deck") is the authoritative identifier!
+            if title.eq_ignore_ascii_case("ImmersiveDeck") || title.contains("Immersive Deck") {
                 ctx.found = hwnd.0 as isize;
-                if title.contains("Immersive Deck") {
-                    return BOOL(0);
-                }
+                return BOOL(0);
+            }
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if (ex & WS_EX_TOOLWINDOW.0) == 0 && ctx.found == 0 {
+                ctx.found = hwnd.0 as isize;
             }
         }
         BOOL(1)
@@ -141,6 +145,22 @@ fn resolve_live_host_hwnd() -> Option<HWND> {
     }
 }
 
+fn is_external_fullscreen_game() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return false;
+        }
+        let mut fg_pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut fg_pid));
+        let host_pid = HOST_PID.load(Ordering::Relaxed);
+        if fg_pid != 0 && (fg_pid == host_pid || fg_pid == GetCurrentProcessId()) {
+            return false;
+        }
+    }
+    is_fullscreen_game_active()
+}
+
 fn dispatch_bridge_action(action: BridgeAction) {
     if let Some(host) = resolve_live_host_hwnd() {
         unsafe {
@@ -154,6 +174,27 @@ fn dispatch_bridge_action(action: BridgeAction) {
     }
 }
 
+unsafe fn query_async_alt() -> bool {
+    ((GetAsyncKeyState(VK_MENU.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_LMENU.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_RMENU.0 as i32) as u16) & 0x8000) != 0
+}
+
+unsafe fn query_async_win() -> bool {
+    ((GetAsyncKeyState(VK_LWIN.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_RWIN.0 as i32) as u16) & 0x8000) != 0
+}
+
+unsafe fn query_async_shift() -> bool {
+    ((GetAsyncKeyState(VK_SHIFT.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_LSHIFT.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_RSHIFT.0 as i32) as u16) & 0x8000) != 0
+}
+
+unsafe fn query_async_tab() -> bool {
+    ((GetAsyncKeyState(VK_TAB.0 as i32) as u16) & 0x8000) != 0
+}
+
 unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam.0 != 0 {
         let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -162,13 +203,14 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
         let is_keyup = msg == WM_KEYUP || msg == WM_SYSKEYUP;
         if is_keydown || is_keyup {
             let is_injected = (kb.flags.0 & LLKHF_INJECTED.0) != 0;
-            let os_alt = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
-            let os_shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+            let ll_alt = (kb.flags.0 & LLKHF_ALTDOWN.0) != 0;
+            let os_alt = ll_alt || query_async_alt();
+            let os_win = query_async_win();
+            let os_shift = query_async_shift();
 
-            // Only evaluate fullscreen-game & host readiness on non-injected Tab press or active session
             let need_host_check = kb.vkCode == 0x09 && is_keydown && !is_injected;
             let host_ready = if need_host_check {
-                resolve_live_host_hwnd().is_some() && !is_fullscreen_game_active()
+                resolve_live_host_hwnd().is_some() && !is_external_fullscreen_game()
             } else {
                 true
             };
@@ -180,6 +222,7 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
                     is_keyup,
                     is_injected,
                     os_alt,
+                    os_win,
                     os_shift,
                     host_ready,
                     now_ms(),
@@ -188,13 +231,21 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
                 if let Some(a) = act {
                     dispatch_bridge_action(a);
                 }
-                if let HookDisposition::Swallow { suppress_menu_tap } = disp {
-                    if suppress_menu_tap {
-                        // Prevent foreground Win32 menu bar activation on Alt release
+                match disp {
+                    HookDisposition::Swallow { suppress_menu_tap } => {
+                        if suppress_menu_tap {
+                            // Suppress Alt menu bar / Win Start Menu activation on chord release
+                            keybd_event(0xFF, 0, KEYBD_EVENT_FLAGS(0), 0);
+                            keybd_event(0xFF, 0, KEYEVENTF_KEYUP, 0);
+                        }
+                        return LRESULT(1);
+                    }
+                    HookDisposition::PassThroughWithMenuSuppress => {
+                        // Suppress Windows Start Menu pop before letting physical VK_LWIN/VK_RWIN keyup pass through
                         keybd_event(0xFF, 0, KEYBD_EVENT_FLAGS(0), 0);
                         keybd_event(0xFF, 0, KEYEVENTF_KEYUP, 0);
                     }
-                    return LRESULT(1);
+                    HookDisposition::PassThrough => {}
                 }
             }
         }
@@ -214,10 +265,12 @@ unsafe extern "system" fn bridge_wndproc(
             PostQuitMessage(0);
             return LRESULT(0);
         }
-        let os_alt = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
+        let os_alt = query_async_alt();
+        let os_win = query_async_win();
+        let os_tab = query_async_tab();
         if let Some(cell) = MACHINE.get() {
             if let Ok(mut m) = cell.lock() {
-                if let Some(act) = m.poll_watchdog(os_alt) {
+                if let Some(act) = m.poll_watchdog(os_alt, os_win, os_tab) {
                     drop(m);
                     dispatch_bridge_action(act);
                 }

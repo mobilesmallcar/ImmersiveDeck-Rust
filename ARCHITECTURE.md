@@ -13,7 +13,7 @@
 │  • 零 WH_KEYBOARD_LL / 零 DLL 注入（100% 反作弊安全）                        │
 │  • 本地 127.0.0.1 HTTP Range 媒体流服务 (4K 动态壁纸 / QuickLook 秒预览)     │
 │  • Win32 原生能力模块：                                                     │
-│      ├─ window_mgr.rs      窗口枚举、DWM 缩略快照、多桌面隔离、14 种分屏吸附 │
+│      ├─ window_mgr.rs      SetWinEventHook 10ms 事件同步、DWM 缩略快照、多桌面隔离、14 种分屏 │
 │      ├─ display_ctrl.rs    dxva2 DDC/CI 硬件调光 + SetDisplayConfig 秒切    │
 │      ├─ sys_monitor.rs     PrivateWorkingSet 进程树 + nvml.dll GPU 遥测     │
 │      ├─ audio_meter.rs     WASAPI 分应用峰值电平 + 单线程合并混音队列        │
@@ -21,7 +21,7 @@
 │      ├─ control_center.rs  powrprof 电源覆盖模式 + 硬件闭麦 + Wi-Fi/蓝牙    │
 │      ├─ notifications.rs   wpndatabase.db 串行影子拷贝通知中心              │
 │      ├─ screenshot.rs      原生 GDI/DWM 截图 + 贴图 + 自动滚动长截图拼接     │
-│      ├─ clipboard_mgr.rs   AddClipboardFormatListener 图文剪贴板历史        │
+│      ├─ clipboard_mgr.rs   AddClipboardFormatListener 图文剪贴板历史与原生 CF_UNICODETEXT 写入  │
 │      ├─ lan_share.rs       Token 鉴权 + 双超时保护的手机扫码局域网快传       │
 │      └─ gemini_studio.rs   WinHTTP 原生 Google Gemini 4 / Banana / 3.8 TTS  │
 └───────────────▲─────────────────────────────────────────▲──────────────────┘
@@ -61,6 +61,10 @@
 - **本地流媒体服务**：绑定 `127.0.0.1:<随机端口>`，强制校验随机一次性 `token` 与 `allow_roots` 白名单目录（防止任意本地文件读取），支持完整 HTTP `206 Partial Content` 视频拖动与 `image/gif` 预热海报。
 - **本机数据与密钥隔离**：运行时配置、缓存图标、截图缩略图及 `*_secret.json` 统一存放在 `%LOCALAPPDATA%\ImmersiveDeck\`，与代码及程序安装目录彻底分离。
 - **Org Studio & Creator Studio**：共享单个按需拉起、退出自动回收的本地 `127.0.0.1:18765` 纯标准库 HTTP 服务（`scripts/org_studio/server.py`），在主舱内通过统一 VisionOS 液态玻璃工作台承载多组织提示词维护（`/`）与 5 部门创作排障看板（`/creator`）。
+
+### 2.5 事件驱动窗口生命周期与无痕浏览器隔离 (`src/window_mgr.rs`, `src/main.rs`)
+- **零轮询 10ms 级窗口状态同步**：由独立消息泵线程挂载 `SetWinEventHook`（`WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS`，零 DLL 注入，兼容反作弊），订阅 `EVENT_OBJECT_CREATE/DESTROY/SHOW/HIDE/CLOAKED/UNCLOAKED`、`EVENT_SYSTEM_MINIMIZESTART/END` 与 `EVENT_SYSTEM_MOVESIZESTART/END`。采用「0ms 前缘瞬发 + `Condvar` 22ms 尾缘补齐」加「顶栏窗口列表与全机托盘进程扫描两段式推送」，关闭窗口 10ms 内即可同步消失，同时精准识别管理员提权应用（如 WeGame）拖拽动作以杜绝闪屏。
+- **WebView2 原生 `InPrivateMode` 无痕浏览器**：通过 `WebViewBuilder::with_incognito(true)` 在独立内存会话中运行无痕窗口（零落盘 Cookie / LocalStorage / 缓存，关窗即毁），并在 `ContentIpc` 与 `sync_last_open_webs` 全链路阻断 `recent_visits` 与 `last_url` 持久化；Edge 独立影院窗同步支持 `--inprivate` 标志。
 
 ---
 

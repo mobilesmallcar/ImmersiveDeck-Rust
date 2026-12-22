@@ -6,6 +6,8 @@
 
   let recentList = [];
   let renderRecentFn = null;
+  let isIncognito = false;
+  let applyIncognitoUiFn = null;
 
   function post(type, payload) {
     try {
@@ -23,6 +25,11 @@
   window.__imdeckPauseMedia = pauseAllMedia;
   window.__imdeckSetRecent = function (list) {
     recentList = Array.isArray(list) ? list : [];
+    if (renderRecentFn) renderRecentFn();
+  };
+  window.__imdeckSetIncognito = function (flag) {
+    isIncognito = !!flag;
+    if (applyIncognitoUiFn) applyIncognitoUiFn();
     if (renderRecentFn) renderRecentFn();
   };
 
@@ -163,6 +170,23 @@
         font-size: 13px; font-weight: 650; color: #fff;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
+      .arc-dock.incognito {
+        background: linear-gradient(180deg, rgba(28, 16, 46, 0.94) 0%, rgba(16, 11, 28, 0.88) 100%);
+        border-color: rgba(192, 132, 252, 0.42);
+        box-shadow: 0 22px 58px rgba(10, 4, 24, 0.78), 0 0 24px rgba(168, 85, 247, 0.24), inset 0 -1px 0 rgba(216, 180, 254, 0.3);
+      }
+      .grip.incognito {
+        background: rgba(192, 132, 252, 0.65);
+        box-shadow: 0 2px 12px rgba(168, 85, 247, 0.55);
+      }
+      .incog-badge {
+        display: none; align-items: center; gap: 5px;
+        padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+        background: rgba(168, 85, 247, 0.26); color: #e9d5ff;
+        border: 1px solid rgba(192, 132, 252, 0.5);
+        white-space: nowrap;
+      }
+      .incog-badge.show { display: inline-flex; }
       .recent-url {
         font-size: 11px; color: rgba(255,255,255,0.55);
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -178,6 +202,7 @@
     const dock = makeEl('div', 'arc-dock');
 
     const btnHome = makeEl('button', 'btn-home', '⌂ 返回大厅', '返回主大厅 (Alt+H / Alt+Backspace)');
+    const incogBadge = makeEl('span', 'incog-badge', '🕶 无痕模式', '当前为独立内存无痕窗口：不留浏览历史、Cookie 与缓存，关闭即销毁');
     const btnBack = makeEl('button', 'btn-pill', '← 返回上一级', '网页后退 / 返回上一级 (Alt+←)');
     const btnFwd = makeEl('button', 'btn-icon', '›', '前进');
     const btnReload = makeEl('button', 'btn-icon', '↻', '刷新');
@@ -193,7 +218,17 @@
     const btnClose = makeEl('button', 'btn-pill', '✕ 关闭', '关闭此内置网页窗口并释放显存');
     btnClose.style.color = '#ff9aa8';
 
-    dock.append(btnHome, btnBack, btnFwd, btnReload, sep1, omnibox, btnRecent, sep2, btnEdgeApp, btnExt, btnClose);
+    dock.append(btnHome, incogBadge, btnBack, btnFwd, btnReload, sep1, omnibox, btnRecent, sep2, btnEdgeApp, btnExt, btnClose);
+
+    applyIncognitoUiFn = function () {
+      dock.classList.toggle('incognito', isIncognito);
+      grip.classList.toggle('incognito', isIncognito);
+      incogBadge.classList.toggle('show', isIncognito);
+      omnibox.placeholder = isIncognito ? '🕶 无痕搜索或输入网址回车直达（不留痕）...' : '输入网址或搜索词回车直达...';
+      btnRecent.textContent = isIncognito ? '🕶 无痕说明' : '🕒 最近浏览';
+      btnEdgeApp.textContent = isIncognito ? '🕶 无痕 Edge' : '🎬 Edge 4K影院';
+    };
+    applyIncognitoUiFn();
 
     omnibox.addEventListener('keydown', function (e) {
       e.stopPropagation();
@@ -218,6 +253,18 @@
 
     renderRecentFn = function () {
       while (recentPanel.firstChild) recentPanel.removeChild(recentPanel.firstChild);
+      if (isIncognito) {
+        const hdr = makeEl('div', 'recent-hdr');
+        hdr.appendChild(makeEl('span', '', '🕶 无痕浏览保护已开启'));
+        hdr.appendChild(makeEl('span', '', '关闭即销毁'));
+        recentPanel.appendChild(hdr);
+        const note = makeEl('div', 'recent-url', '本窗口使用独立内存无痕会话：不会记录浏览足迹、Cookie、登录态或本地缓存，关窗后痕迹自动清空。');
+        note.style.whiteSpace = 'normal';
+        note.style.lineHeight = '1.55';
+        note.style.padding = '6px 10px 8px';
+        recentPanel.appendChild(note);
+        return;
+      }
       const hdr = makeEl('div', 'recent-hdr');
       hdr.appendChild(makeEl('span', '', '最近浏览记录'));
       hdr.appendChild(makeEl('span', '', '点击直达'));

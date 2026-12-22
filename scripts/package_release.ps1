@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
   Packages a streamlined, zero-bloat, redistributable ImmersiveDeck Windows x64 folder (`dist\ImmersiveDeck\`)
-  and zip archive (`dist\ImmersiveDeck-v1.0.0-Windows-x64.zip`) with ZERO personal configs or secrets!
+  and zip archive (`dist\ImmersiveDeck-v1.1.0-Windows-x64.zip`) with ZERO personal configs or secrets!
 
   Clean Root Layout:
     ImmersiveDeck/
@@ -20,12 +20,12 @@
   (omitted by default so the release zip stays ~2.5 MB and downloads on demand via `一键安装语音环境(可选).bat`).
 
 .PARAMETER Version
-  Version tag used in the zip filename (defaults to `v1.0.0`).
+  Version tag used in the zip filename (defaults to `v1.1.0`).
 #>
 param(
     [switch]$SkipBuild,
     [switch]$FullModels,
-    [string]$Version = "v1.0.0"
+    [string]$Version = "v1.1.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -250,7 +250,7 @@ $ReadmeTxt = @'
      • 直接双击「ImmersiveDeck.exe」即可启动！
      • 立即可用：4K 60fps 动态视频壁纸引擎、Steam Wallpaper Engine 本地创意工坊壁纸自动直读、
        Alt+1/2/3 多桌面秒切、反作弊安全 Alt+Tab / Win+Tab 空间切窗、显示器 DDC/CI 硬件调光与双模高刷秒切、
-       Alt+G 系统监控与 WASAPI 分应用混音器、Alt+E 极速文件台、Alt+W 分屏、Alt+A 标注长截图、Win+V 剪贴板历史。
+       Alt+G 系统监控与 WASAPI 分应用混音器、Alt+E 极速文件台、Alt+W 分屏、Alt+A 标注长截图、Alt+V 液态剪贴板与无痕浏览器。
 
   2. 2 分钟解锁 100% 满血全功能（按需选配）：
      • 【离线语音唤醒 + 居中逐字同步歌词 + 多部门工作台】：先安装 Python 3.10~3.13（勾选 Add Python to PATH），
@@ -274,9 +274,10 @@ $ReadmeTxt = @'
   • Alt + G              系统监控 + WASAPI 分应用音量混音 + 开机自启 + 端口查杀
   • Alt + E              极速文件台（按空格键 Space 秒预览图文/视频/代码 · 磁盘雷达）
   • Alt + W              14 种 4K 窗口分屏吸附面板
-  • Alt + A / Win + V    原生区域标注/贴图/长截图 & 剪贴板图文历史
-  • Alt + V              呼出离线语音助手（或直接语音喊「赛博斯」）
-  • Tab（主舱内）        打开设置中心（显示器 DDC/CI 硬件调光 / 高刷切换 / 壁纸库 / 快捷键）
+  • Alt + A              原生区域标注/贴图/滚动长截图
+  • Alt + V / Win + V    液态玻璃剪贴板（UTF-16 零乱码 · 可拖拽固定 · 拼接发送 · 热梗与表情包）
+  • Alt + S              呼出离线语音助手（或直接语音喊「赛博斯」，支持语音开关无痕浏览器）
+  • Tab（主舱内）        打开设置中心（显示器 DDC/CI 硬件调光 / 高刷切换 / 壁纸库 / 无痕浏览器 / 快捷键）
 
 【四、合规与隐私说明】
   • 纯绿色本地软件：无遥测上传，所有个人配置与自行填写的 API Key 仅保存在本机 %LOCALAPPDATA%\ImmersiveDeck\。

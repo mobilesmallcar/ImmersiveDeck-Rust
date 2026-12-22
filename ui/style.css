@@ -1092,6 +1092,43 @@ body.wallpaper-home-mode .bg-orb {
   flex-wrap: wrap;
   gap: 8px;
 }
+.sp-running-strip.is-clamped {
+  max-height: 82px;
+  overflow: hidden;
+}
+.sp-sec-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-run-chip.is-pinned {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.11);
+}
+.sp-run-pin {
+  border: none;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.45);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 5px;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+  flex-shrink: 0;
+}
+.sp-run-chip:hover .sp-run-pin,
+.sp-run-chip.is-pinned .sp-run-pin {
+  opacity: 1;
+}
+.sp-run-chip.is-pinned .sp-run-pin {
+  color: #fbbf24;
+}
+.sp-run-pin:hover {
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.22);
+}
 .sp-run-chip {
   display: inline-flex;
   align-items: center;
@@ -2468,8 +2505,10 @@ body.wallpaper-home-mode .bg-vignette {
 
 .wp-home-resume {
   position: absolute;
-  right: 26px;
+  left: 36px;
+  right: auto;
   bottom: 28px;
+  z-index: 16;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
@@ -2948,17 +2987,21 @@ body.ai-stage-active .ai-command-stage {
 /* Windows System Control Center Grid */
 .hub-history-list {
   display: flex; flex-direction: column; gap: 6px;
-  max-height: 170px; overflow-y: auto;
+  max-height: 170px; overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: thin;
 }
 .hub-history-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-width: 0; max-width: 100%; overflow: hidden;
   padding: 9px 12px; border-radius: 12px; cursor: pointer;
   background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: all 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.hub-history-row > div:first-child {
+  flex: 1; min-width: 0; overflow: hidden;
 }
 .hub-history-row:hover {
   background: rgba(0, 245, 255, 0.12); border-color: rgba(0, 245, 255, 0.38);
-  transform: translateX(2px);
 }
 .hub-history-title {
   font-size: 13px; font-weight: 600; color: #f0f6ff;
@@ -3050,20 +3093,20 @@ body.ai-stage-active .ai-command-stage {
   color: #e0f2fe;
 }
 .history-list {
-  flex: 1; overflow-y: auto; padding: 12px 18px;
+  flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 18px;
   display: flex; flex-direction: column; gap: 8px;
 }
 .history-row {
   display: flex; align-items: center; gap: 12px;
+  min-width: 0; max-width: 100%; overflow: hidden;
   padding: 11px 14px; border-radius: 14px; cursor: pointer;
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: all 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease;
 }
 .history-row:hover {
   background: rgba(56, 189, 248, 0.12);
   border-color: rgba(56, 189, 248, 0.42);
-  transform: translateX(2px);
 }
 .history-site-badge {
   flex-shrink: 0; font-size: 11px; font-weight: 700;
@@ -3551,7 +3594,7 @@ body.music-center-mode .music-float-hud .mf-lyrics {
 
 /* Frameless Floating Cyberpunk Music & Kinetic Synced Lyrics HUD */
 .music-float-hud {
-  position: fixed; right: 54px; bottom: 52px; z-index: 14;
+  position: fixed; right: 92px; bottom: 28px; z-index: 14;
   display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
   max-width: min(440px, 36vw);
   pointer-events: none;
@@ -7048,6 +7091,48 @@ body.ai-stage-active .ai-command-stage {
 }
 .ai-command-stage .todo-check-ring {
   border-color: rgba(147, 197, 253, 0.65);
+}
+.gs-todo-cap {
+  font-size: 10.5px;
+  font-weight: 560;
+  color: rgba(147, 197, 253, 0.78);
+  margin-left: 4px;
+}
+.todo-card.evicting {
+  pointer-events: none;
+  overflow: hidden;
+  will-change: opacity, transform, max-height, filter;
+  animation: todoSlowDissolve 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes todoSlowDissolve {
+  0% {
+    opacity: 0.92;
+    transform: translateX(0) scale(1);
+    filter: blur(0px);
+    max-height: 60px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  48% {
+    opacity: 0.36;
+    transform: translateX(12px) scale(0.985);
+    filter: blur(1.6px);
+    max-height: 60px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(26px) scale(0.94);
+    filter: blur(6px);
+    max-height: 0;
+    margin-top: 0;
+    margin-bottom: -6px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top-width: 0;
+    border-bottom-width: 0;
+  }
 }
 
 /* Shared VisionOS Controls inside Gemini Studio Panels */

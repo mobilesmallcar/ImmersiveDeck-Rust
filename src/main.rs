@@ -7,7 +7,7 @@ use immersive_deck::ai_copilot::{
     build_music_scope_persona_reply, build_turret_status_briefing, build_wake_greeting,
     clean_history_display_title,
     clear_active_music_scope, fetch_orb_ai_whisper, fetch_or_load_song_story,
-    fetch_window_whispers_batch, find_agy_cli, find_cua_driver_bin, find_matching_recent_visits,
+    fetch_spotlight_ai_matches, fetch_window_whispers_batch, find_agy_cli, find_cua_driver_bin, find_matching_recent_visits,
     format_turrets_for_prompt, get_active_music_scope_summary,
     get_cached_live_turrets, grant_explicit_music_replay, init_played_today_store,
     inspect_live_turrets, is_ambient_noise_utterance, is_explicit_music_replay_allowed,
@@ -45,9 +45,10 @@ use immersive_deck::clipboard_mgr::{
 };
 use immersive_deck::config::{
     app_data_dir, ensure_ai_domain_defaults, hash_lock_pin, is_allowed_in_mode, load_or_create_config,
-    resolve_effective_wallpaper, save_config, save_config_async, sync_active_mode_filter,
-    validate_hotkey, verify_lock_pin, AppConfig, AppSettings, DeckItem, DesktopSpace,
-    DisplayStylePreset, ItemKind, ModeProfile, PeripheralDriver, RecentEntry, ScriptTool, TodoItem,
+    local_date_key_now, prune_todos_to_cap, refresh_todos_for_day, resolve_effective_wallpaper,
+    save_config, save_config_async, sync_active_mode_filter, validate_hotkey, verify_lock_pin,
+    AppConfig, AppSettings, DeckItem, DesktopSpace, DisplayStylePreset, ItemKind, ModeProfile,
+    PeripheralDriver, RecentEntry, ScriptTool, TodoItem, MAX_DAILY_TODOS,
 };
 use immersive_deck::control_center::{
     capture_control_center_fast_state, capture_control_center_snapshot, connect_wifi_ssid,
@@ -110,10 +111,10 @@ use immersive_deck::window_mgr::{
     dismiss_windows_task_view_if_open, drag_cyberus_orb_to_cursor, ensure_desktop_backdrop_visible,
     ensure_windows_taskbar_hidden_fast, find_running_game_window_hwnd,
     focus_external_window_with_backdrop, get_foreground_hwnd_raw,
-    get_system_dpi_percent, handoff_focus_away_from, hide_overlay_window, install_desktop_subclass,
+    get_system_dpi_percent, get_window_rect_tuple, get_window_top_left, handoff_focus_away_from, hide_overlay_window, install_desktop_subclass,
     is_alt_tab_any_key_held, is_alt_tab_tab_key_held, is_cursor_inside_window,
-    is_exact_window_foreground, is_fullscreen_game_active, is_left_mouse_button_down,
-    is_monitor_fully_occluded_by_external_app, is_pinned_to_bottom, is_shift_key_held,
+    is_exact_window_foreground, is_foreground_in_movesize, is_fullscreen_game_active, is_left_mouse_button_down,
+    is_monitor_fully_occluded_by_external_app, is_os_window_movesize_active, is_pinned_to_bottom, is_shift_key_held,
     is_win_search_suppressed, is_win_tab_any_key_held,
     is_win_tab_tab_key_held, is_window_alive, is_window_minimized,
     is_window_or_owned_foreground,
@@ -121,12 +122,12 @@ use immersive_deck::window_mgr::{
     list_running_windows, make_tray_rgba_icon,
     measure_process_tree_memory_mb, minimize_disallowed_windows,
     minimize_other_normal_windows, minimize_window, persist_cyberus_orb_position_from_hwnd,
-    poll_top_edge_drag_snap, query_deck_system_status, raise_deck_above_lingering_windows, raw_monotonic_ms,
+    query_deck_system_status, raise_deck_above_lingering_windows, raw_monotonic_ms,
     reassert_overlay_topmost,
     refit_app_window_to_monitor_noactivate, resize_pin_window_centered, restore_and_focus_window,
     sample_corner_is_light_bg, sample_top_right_bg_adaptive_palette, send_media_key,
     send_nav_shortcut, set_alt_release_callback, set_alttab_bridge_callback,
-    set_desktop_backdrop_locked,
+    set_clipboard_raw_hotkey_callback, set_desktop_backdrop_locked,
     set_display_change_callback,
     set_dynamic_topmost, set_interstellar_lock_topmost, set_pinned_to_bottom,
     set_primary_raw_hotkey_callback, set_raw_escape_callback, set_raw_escape_enabled,
@@ -136,15 +137,15 @@ use immersive_deck::window_mgr::{
     set_win_release_callback,
     set_win_search_callback, set_win_search_enabled, set_window_alttab_visibility, set_windows_lockscreen_wallpaper,
     set_windows_taskbar_visible,
-    show_app_window_fullscreen, show_clipboard_overlay_centered, show_cyberus_orb_in_corner,
+    show_app_window_fullscreen, show_clipboard_overlay_at, show_cyberus_orb_in_corner,
     show_fullscreen_on_cursor_monitor, show_longshot_hud_near_rect,
     show_pin_window_at, show_screenshot_overlay_fullscreen,
     show_side_cards_overlay_right_edge, show_top_hud_overlay_top_right,
-    show_voice_overlay_centered, snap_window_layout,
-    spawn_single_instance_wakeup, suppress_win_search_ms, toggle_ime_chinese_english,
+    show_voice_overlay_centered, snap_window_layout, snapshot_visible_edge_hwnds,
+    spawn_dark_titlebar_watcher_for_new_edge, spawn_single_instance_wakeup, start_window_event_watcher, suppress_win_search_ms, toggle_ime_chinese_english,
     toggle_or_focus_external_window_with_backdrop, trim_immersivedeck_process_tree_memory,
     try_acquire_single_instance, update_primary_raw_hotkey, RunningWindow, StageMemory,
-    StageTarget, TopEdgeDragState, WindowFocusOutcome,
+    StageTarget, WindowFocusOutcome,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -172,6 +173,7 @@ struct BrowserWin {
     url: String,
     brand_key: Option<String>,
     accent_color: String,
+    incognito: bool,
     window: tao::window::Window,
     hwnd: HWND,
     webview: WebView,
@@ -271,6 +273,7 @@ enum UserEvent {
     SideCardsGameSync(bool),
     WallpaperVideoPause(bool),
     PeriodicRefreshWindows,
+    WindowCountChangedRefresh,
     FlushDeferredHomeSync,
     AudioFrame(AudioFrame),
     ApplyBookmarkImports(Vec<DeckItem>),
@@ -291,6 +294,8 @@ enum UserEvent {
     WinSearchConfirmed(u64, u64),
     SearchDismissRestore(u64, StageTarget),
     RawWinReleased,
+    WinTabBridgeConfirm,
+    WinTabBridgeCancel,
     WinTabTriggered,
     WinTabOpenOverview(i32),
     OverviewDirectHotkey(i32),
@@ -305,7 +310,7 @@ enum UserEvent {
     SysMonitorHotkey,
     FileHubHotkey,
     SnapHudHotkey,
-    SnapHudForWindow(isize),
+    DailyTodoRefresh(String),
     ScreenshotStudioIpc(String),
     PinWindowIpc(u64, String),
     LongShotHudIpc(String),
@@ -314,6 +319,7 @@ enum UserEvent {
     ClipboardHotkey,
     ClipboardStudioIpc(String),
     ClipboardHistoryUpdated,
+    ClipboardStickerImported(Option<String>),
     SessionUnlocked,
     DoubleAltTriggered,
     RawEscapePressed,
@@ -543,12 +549,15 @@ static LAST_SIDE_CARDS_SIG: std::sync::OnceLock<std::sync::Mutex<String>> = std:
 
 fn eval_side_cards(sc: &WebView, payload: &Value) {
     if let Ok(json_str) = serde_json::to_string(payload) {
-        let lock = LAST_SIDE_CARDS_SIG.get_or_init(|| std::sync::Mutex::new(String::new()));
-        if let Ok(mut prev) = lock.lock() {
-            if *prev == json_str {
-                return;
+        let is_sync = payload.get("type").and_then(|v| v.as_str()) == Some("sync_cards");
+        if is_sync {
+            let lock = LAST_SIDE_CARDS_SIG.get_or_init(|| std::sync::Mutex::new(String::new()));
+            if let Ok(mut prev) = lock.lock() {
+                if *prev == json_str {
+                    return;
+                }
+                *prev = json_str.clone();
             }
-            *prev = json_str.clone();
         }
         let js = format!("window.__onSideCardsEvent && window.__onSideCardsEvent({});", json_str);
         let _ = sc.evaluate_script(&js);
@@ -631,6 +640,44 @@ fn build_side_cards_payload(
         }));
     }
 
+    // Never return 0 cards when open windows exist (e.g. on Gaming Desktop when no game is running yet)
+    if raw_cards.is_empty() && (!bwins.is_empty() || !wins.is_empty()) {
+        for bw in bwins {
+            let key = format!("web-{}", bw.win_id);
+            if is_window_or_owned_foreground(bw.hwnd) {
+                fg_key = key.clone();
+            }
+            let prev = previews.get(&key).cloned().unwrap_or_default();
+            raw_cards.push(json!({
+                "key": key,
+                "kind": "web",
+                "win_id": bw.win_id,
+                "title": if bw.title.trim().is_empty() { "内置网页" } else { bw.title.as_str() },
+                "preview": prev,
+                "cover": "",
+                "icon": "",
+                "is_live": true,
+            }));
+        }
+        for w in wins {
+            let key = format!("win-{}", w.hwnd);
+            if fg_key.is_empty() && w.hwnd == fg_hwnd_now {
+                fg_key = key.clone();
+            }
+            let prev = previews.get(&key).cloned().unwrap_or_default();
+            raw_cards.push(json!({
+                "key": key,
+                "kind": "win",
+                "hwnd": w.hwnd,
+                "title": if w.title.trim().is_empty() { w.process_name.as_str() } else { w.title.as_str() },
+                "preview": prev,
+                "cover": "",
+                "icon": w.icon_path.clone().unwrap_or_default(),
+                "is_live": true,
+            }));
+        }
+    }
+
     let keys: Vec<String> = raw_cards
         .iter()
         .map(|c| c.get("key").and_then(|v| v.as_str()).unwrap_or("").to_string())
@@ -678,12 +725,14 @@ fn build_side_cards_payload(
 static HOME_AWAKE_MIRROR: AtomicBool = AtomicBool::new(true);
 static HOME_STATE_DIRTY: AtomicBool = AtomicBool::new(false);
 static OVERVIEW_WIN_TAB_ACTIVE: AtomicBool = AtomicBool::new(false);
+static OVERVIEW_WINTAB_VIA_BRIDGE: AtomicBool = AtomicBool::new(false);
 static OVERVIEW_WIN_TAB_OPENED_MS: AtomicU64 = AtomicU64::new(0);
 static NATIVE_ALTTAB_ACTIVE: AtomicBool = AtomicBool::new(false);
 static NATIVE_ALTTAB_VIA_BRIDGE: AtomicBool = AtomicBool::new(false);
 static NATIVE_ALTTAB_OPENED_MS: AtomicU64 = AtomicU64::new(0);
 static HOME_MUSIC_DIRTY: AtomicBool = AtomicBool::new(false);
 static WP_VIDEO_HARD_PAUSED: AtomicBool = AtomicBool::new(false);
+static LAST_MOUSE_DRAG_END_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static INTERSTELLAR_LOCKED_MIRROR: AtomicBool = AtomicBool::new(false);
 
 fn set_home_wallpaper_video_paused(home: &WebView, paused: bool) {
@@ -927,7 +976,7 @@ fn ensure_org_studio_server() -> Result<String, String> {
     Err("Studio 本地服务启动超时，请检查 18765 端口".into())
 }
 
-fn launch_url_in_edge_app(url: &str) -> bool {
+fn launch_url_in_edge_app(url: &str, incognito: bool) -> bool {
     if !is_safe_http_url(url) {
         return false;
     }
@@ -940,9 +989,26 @@ fn launch_url_in_edge_app(url: &str) -> bool {
         .find(|p| std::path::Path::new(p).is_file())
         .copied()
         .unwrap_or("msedge.exe");
-    std::process::Command::new(edge_bin)
+    let prev_edge_hwnds = snapshot_visible_edge_hwnds();
+    let mut cmd = std::process::Command::new(edge_bin);
+    if incognito {
+        cmd.arg("--inprivate");
+    }
+    if cmd
         .arg(format!("--app={}", url))
         .arg("--start-maximized")
+        .arg("--force-dark-mode")
+        .spawn()
+        .is_ok()
+    {
+        spawn_dark_titlebar_watcher_for_new_edge(prev_edge_hwnds);
+        return true;
+    }
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .is_ok()
 }
@@ -983,9 +1049,9 @@ fn sync_last_open_webs(cfg: &mut AppConfig, browser_wins: &[BrowserWin]) {
     if browser_wins.is_empty() {
         return;
     }
-    cfg.last_open_webs = browser_wins
+    let normal_webs: Vec<RecentEntry> = browser_wins
         .iter()
-        .filter(|b| is_safe_http_url(&b.url))
+        .filter(|b| !b.incognito && is_safe_http_url(&b.url))
         .map(|b| RecentEntry {
             title: b.title.clone(),
             url: b.url.clone(),
@@ -993,6 +1059,9 @@ fn sync_last_open_webs(cfg: &mut AppConfig, browser_wins: &[BrowserWin]) {
             visited_at: now_secs(),
         })
         .collect();
+    if !normal_webs.is_empty() {
+        cfg.last_open_webs = normal_webs;
+    }
 }
 
 fn query_window_needles(raw: &str) -> Vec<String> {
@@ -1228,6 +1297,7 @@ fn browser_windows_payload(wins: &[BrowserWin]) -> Vec<Value> {
                 "url": b.url,
                 "brand_key": b.brand_key,
                 "accent_color": b.accent_color,
+                "incognito": b.incognito,
             })
         })
         .collect()
@@ -1377,6 +1447,19 @@ fn main() {
     }));
 
     let mut cfg = load_or_create_config(&config_path);
+    {
+        let mut startup_changed = false;
+        // Migrate Cyberus Voice hotkey from Alt+V -> Alt+S so Alt+V is dedicated to the redesigned VisionOS Clipboard Studio
+        if cfg.settings.ai.voice_hotkey.trim().eq_ignore_ascii_case("Alt+V") {
+            cfg.settings.ai.voice_hotkey = "Alt+S".to_string();
+            startup_changed = true;
+        }
+        let today = local_date_key_now();
+        let (todo_changed, _) = refresh_todos_for_day(&mut cfg, &today);
+        if todo_changed || startup_changed {
+            let _ = save_config(&config_path, &cfg);
+        }
+    }
     let mut cfg_dirty = false;
     if !cfg.items.iter().any(|i| i.kind == ItemKind::Game) {
         let scanned = scan_default_game_libraries(&icons_dir);
@@ -1458,18 +1541,36 @@ fn main() {
     set_snap_raw_hotkey_callback("Alt+W", move || {
         let _ = p_rawsnap.send_event(UserEvent::SnapHudHotkey);
     });
+    let p_rawcb = proxy.clone();
+    set_clipboard_raw_hotkey_callback("Alt+V", move || {
+        let _ = p_rawcb.send_event(UserEvent::ClipboardHotkey);
+    });
     set_win_search_enabled(cfg.settings.win_key_deck_search);
     set_win_search_callback(move || {
         let _ = p_winsrch.send_event(UserEvent::WinSearchTriggered);
     });
     let p_winrel = proxy.clone();
     set_win_release_callback(move || {
-        let _ = p_winrel.send_event(UserEvent::RawWinReleased);
+        if !OVERVIEW_WINTAB_VIA_BRIDGE.load(Ordering::Relaxed) {
+            let _ = p_winrel.send_event(UserEvent::RawWinReleased);
+        }
     });
     let p_altrel = proxy.clone();
     set_alt_release_callback(move || {
-        let _ = p_altrel.send_event(UserEvent::RawAltReleased);
+        if !NATIVE_ALTTAB_VIA_BRIDGE.load(Ordering::Relaxed) {
+            let _ = p_altrel.send_event(UserEvent::RawAltReleased);
+        }
     });
+    let p_winev = proxy.clone();
+    start_window_event_watcher(
+        move || {
+            let _ = p_winev.send_event(UserEvent::WindowCountChangedRefresh);
+        },
+        move |_dragging| {
+            LAST_MOUSE_DRAG_END_MS.store(raw_monotonic_ms(), Ordering::Relaxed);
+        },
+    );
+
     let p_bridge = proxy.clone();
     set_alttab_bridge_callback(move |act| match act {
         BridgeAction::StepFwd => {
@@ -1487,6 +1588,26 @@ fn main() {
         BridgeAction::Cancel => {
             NATIVE_ALTTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
             let _ = p_bridge.send_event(UserEvent::NativeAltTabCancel);
+        }
+        BridgeAction::WinTabStepFwd => {
+            OVERVIEW_WINTAB_VIA_BRIDGE.store(true, Ordering::Relaxed);
+            suppress_win_search_ms(1200);
+            let _ = p_bridge.send_event(UserEvent::OverviewDirectHotkey(1));
+        }
+        BridgeAction::WinTabStepRev => {
+            OVERVIEW_WINTAB_VIA_BRIDGE.store(true, Ordering::Relaxed);
+            suppress_win_search_ms(1200);
+            let _ = p_bridge.send_event(UserEvent::OverviewDirectHotkey(-1));
+        }
+        BridgeAction::WinTabConfirm => {
+            OVERVIEW_WINTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
+            suppress_win_search_ms(1200);
+            let _ = p_bridge.send_event(UserEvent::WinTabBridgeConfirm);
+        }
+        BridgeAction::WinTabCancel => {
+            OVERVIEW_WINTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
+            suppress_win_search_ms(1200);
+            let _ = p_bridge.send_event(UserEvent::WinTabBridgeCancel);
         }
     });
     set_raw_escape_callback(move || {
@@ -1640,6 +1761,8 @@ fn main() {
     let mut side_cards_visible = false;
     let mut side_cards_in_game_hidden = false;
     let mut native_alttab_open = false;
+    let mut alttab_cards: Vec<Value> = Vec::new();
+    let mut alttab_selected_idx: usize = 0;
     let mut last_native_alttab_at = Instant::now() - Duration::from_secs(10);
     let mut side_cards_previews: HashMap<String, String> = HashMap::new();
     let mut alttab_supervisor = DeckAltTabSupervisor::new();
@@ -1656,7 +1779,8 @@ fn main() {
         .build(&event_loop)
         .expect("Failed to create Screenshot Studio window");
     let screenshot_hwnd = HWND(screenshot_win.hwnd() as *mut _);
-    apply_toolwindow_overlay_style(screenshot_hwnd);
+    // Keep screenshot_hwnd un-owned (NEVER Progman-owned!) so HWND_TOPMOST always renders above all apps!
+    apply_transparent_topmost_overlay_style(screenshot_hwnd, false);
     let screenshot_url = format!("http://127.0.0.1:{}/ui/screenshot_studio.html", media_server.port);
     let p_shot = proxy.clone();
     let screenshot_wv = WebViewBuilder::with_web_context(&mut home_ctx)
@@ -1976,9 +2100,19 @@ fn main() {
             let mut tick = 0u32;
             let mut last_want_watch: Option<bool> = None;
             let mut was_in_fs_game = false;
+            let mut last_todo_day = local_date_key_now();
             loop {
                 thread::sleep(Duration::from_secs(1));
                 tick = tick.wrapping_add(1);
+
+                // 0. Daily todo list midnight refresh check (every 60s)
+                if tick % 60 == 0 {
+                    let today = local_date_key_now();
+                    if today != last_todo_day {
+                        last_todo_day = today.clone();
+                        let _ = p_bg.send_event(UserEvent::DailyTodoRefresh(today));
+                    }
+                }
 
                 // 1. Check due alarms every 1s
                 let now = now_secs();
@@ -2002,7 +2136,12 @@ fn main() {
                     let _ = p_bg.send_event(UserEvent::AlarmTriggered(a));
                 }
 
-                let mouse_dragging = is_left_mouse_button_down();
+                let now_ms_bg = raw_monotonic_ms();
+                let last_drag_end = LAST_MOUSE_DRAG_END_MS.load(Ordering::Relaxed);
+                let mouse_dragging = is_left_mouse_button_down()
+                    || is_foreground_in_movesize()
+                    || is_os_window_movesize_active()
+                    || (last_drag_end > 0 && now_ms_bg.saturating_sub(last_drag_end) < 750);
 
                 // 2. Sample background luminance behind Cyberus Orb & re-assert topmost Z-order every 4s
                 //    SKIPPED whenever left mouse button is down so window dragging NEVER stutters on DWM!
@@ -2035,7 +2174,7 @@ fn main() {
                 let fully_occluded = !HOME_AWAKE_MIRROR.load(Ordering::Relaxed)
                     && is_monitor_fully_occluded_by_external_app(HWND(home_raw_bg as *mut _));
                 let want_wp_pause = !locked_now && (in_fs_game || fully_occluded);
-                if want_wp_pause != WP_VIDEO_HARD_PAUSED.load(Ordering::Relaxed) {
+                if !mouse_dragging && want_wp_pause != WP_VIDEO_HARD_PAUSED.load(Ordering::Relaxed) {
                     let _ = p_bg.send_event(UserEvent::WallpaperVideoPause(want_wp_pause));
                 }
                 if in_fs_game != was_in_fs_game {
@@ -2078,35 +2217,6 @@ fn main() {
                         let _ = prune_stale_caches(&ddir_p, false);
                     });
                 }
-            }
-        });
-    }
-
-    // Zero-hook Windows 11 Top-Edge Drag-to-Snap Watcher:
-    // Sleeps 200ms while idle (~0% CPU); polls at 55ms only while left mouse button is held down.
-    // Dragging any normal external window to the top 10px screen edge smoothly pops VisionOS Snap HUD!
-    {
-        let p_drag = proxy.clone();
-        let home_raw_drag = hwnd.0 as isize;
-        thread::spawn(move || {
-            let mut drag_state = TopEdgeDragState::default();
-            let started = Instant::now();
-            loop {
-                let down = is_left_mouse_button_down();
-                if !down {
-                    drag_state.reset();
-                    thread::sleep(Duration::from_millis(200));
-                    continue;
-                }
-                if !INTERSTELLAR_LOCKED_MIRROR.load(Ordering::Relaxed) && !is_fullscreen_game_active() {
-                    let now_ms = started.elapsed().as_millis() as u64;
-                    if let Some(target_hwnd) =
-                        poll_top_edge_drag_snap(HWND(home_raw_drag as *mut _), &mut drag_state, now_ms)
-                    {
-                        let _ = p_drag.send_event(UserEvent::SnapHudForWindow(target_hwnd));
-                    }
-                }
-                thread::sleep(Duration::from_millis(55));
             }
         });
     }
@@ -2393,6 +2503,7 @@ fn main() {
     let screenshot_hk = build_global_hotkey("Alt+A").ok();
     let sysmon_hk = build_global_hotkey("Alt+G").ok();
     let clipboard_hk = build_global_hotkey("Ctrl+Alt+F11").ok();
+    let clipboard_alt_hk = build_global_hotkey("Alt+V").ok();
     let mut primary_hk_id = 0u32;
     let mut home_dock_hk_id = 0u32;
     let mut voice_hk_id = 0u32;
@@ -2406,6 +2517,7 @@ fn main() {
     let mut screenshot_hk_id = 0u32;
     let mut sysmon_hk_id = 0u32;
     let mut clipboard_hk_id = 0u32;
+    let mut clipboard_alt_hk_id = 0u32;
     if let Some(mgr) = &hotkey_mgr {
         if let Some(hk) = current_hotkey {
             if mgr.register(hk).is_ok() {
@@ -2528,6 +2640,12 @@ fn main() {
                 clipboard_hk_id = id;
             }
         }
+        if let Some(cb_alt) = clipboard_alt_hk {
+            let id = cb_alt.id();
+            if id != primary_hk_id && id != voice_hk_id && id != clipboard_hk_id && mgr.register(cb_alt).is_ok() {
+                clipboard_alt_hk_id = id;
+            }
+        }
     }
 
     // Live read-only Antigravity dual-turret telemetry & cyberpunk war-room watcher
@@ -2588,12 +2706,16 @@ fn main() {
     let voice_ov_hwnd_raw = voice_ov_hwnd.0 as isize;
     let top_hud_hwnd_raw = top_hud_hwnd.0 as isize;
     let side_cards_hwnd_raw = side_cards_hwnd.0 as isize;
+    let clipboard_hwnd_raw = clipboard_hwnd.0 as isize;
     let last_ext_fg_poll = Arc::clone(&last_external_fg_shared);
     thread::spawn(move || {
         let mut was_desktop_fg = false;
         let mut was_home_fg = false;
         let mut was_task_view = false;
+        let mut was_lmb_down = false;
         let mut prev_fg_raw = 0isize;
+        let mut prev_fg_rect_hwnd = 0isize;
+        let mut prev_fg_rect: Option<(i32, i32, i32, i32)> = None;
         let mut prev_open_normal = count_open_normal_windows();
         let mut tick_count = 0u32;
         let mut win_tab_release_ticks = 0u8;
@@ -2631,7 +2753,9 @@ fn main() {
                         let _ = p_events.send_event(UserEvent::ScreenshotHotkey);
                     } else if sysmon_hk_id != 0 && ev.id == sysmon_hk_id {
                         let _ = p_events.send_event(UserEvent::SysMonitorHotkey);
-                    } else if clipboard_hk_id != 0 && ev.id == clipboard_hk_id {
+                    } else if (clipboard_hk_id != 0 && ev.id == clipboard_hk_id)
+                        || (clipboard_alt_hk_id != 0 && ev.id == clipboard_alt_hk_id)
+                    {
                         let _ = p_events.send_event(UserEvent::ClipboardHotkey);
                     } else {
                         let _ = p_events.send_event(UserEvent::HotkeyTriggered);
@@ -2647,7 +2771,9 @@ fn main() {
                     let _ = p_events.send_event(UserEvent::TrayQuit);
                 }
             }
-            if OVERVIEW_WIN_TAB_ACTIVE.load(Ordering::Relaxed) {
+            if OVERVIEW_WIN_TAB_ACTIVE.load(Ordering::Relaxed)
+                && !OVERVIEW_WINTAB_VIA_BRIDGE.load(Ordering::Relaxed)
+            {
                 let now_ms = raw_monotonic_ms();
                 if is_win_tab_tab_key_held() {
                     if win_tab_hold_start_ms == 0 {
@@ -2723,24 +2849,59 @@ fn main() {
                     let _ = p_events.send_event(UserEvent::TrayToggle);
                 }
             }
-            // Detect when focus leaves the Home desktop window to an actual external app or BrowserWin
-            // (NEVER treat clicking our own Cyberus Orb / Voice Overlay / Top HUD / Side Cards as leaving Main Deck!)
+            // Skip foreground/TaskView/Win+D polling while dragging ANY window — INCLUDING elevated (0x3000 Admin)
+            // windows like WeGame where UIPI hides GetAsyncKeyState(VK_LBUTTON)!
+            // Detects drags via: (1) LMB held, (2) Win32 GUI_INMOVESIZE, and (3) live foreground GetWindowRect movement!
             let fg_raw = get_foreground_hwnd_raw();
             let is_home_or_overlay_fg = fg_raw == home_hwnd_raw
                 || fg_raw == orb_hwnd_raw
                 || fg_raw == voice_ov_hwnd_raw
                 || fg_raw == top_hud_hwnd_raw
-                || fg_raw == side_cards_hwnd_raw;
+                || fg_raw == side_cards_hwnd_raw
+                || fg_raw == clipboard_hwnd_raw;
+            let now_ms_poll = raw_monotonic_ms();
+            let lmb_now = is_left_mouse_button_down();
+            let in_movesize = is_foreground_in_movesize() || is_os_window_movesize_active();
+            let mut fg_rect_moving = false;
+            if fg_raw != 0 && !is_home_or_overlay_fg {
+                if let Some(rc) = get_window_rect_tuple(HWND(fg_raw as *mut _)) {
+                    if fg_raw == prev_fg_rect_hwnd {
+                        if let Some(prev_rc) = prev_fg_rect {
+                            if rc != prev_rc {
+                                fg_rect_moving = true;
+                            }
+                        }
+                    }
+                    prev_fg_rect_hwnd = fg_raw;
+                    prev_fg_rect = Some(rc);
+                }
+            } else {
+                prev_fg_rect_hwnd = 0;
+                prev_fg_rect = None;
+            }
+            // Only stamp LAST_MOUSE_DRAG_END_MS on an ACTUAL window drag/resize (NOT ordinary clicks like clicking X to close a window!)
+            if in_movesize || fg_rect_moving {
+                LAST_MOUSE_DRAG_END_MS.store(now_ms_poll, Ordering::Relaxed);
+            }
+            let _ = was_lmb_down;
+            was_lmb_down = lmb_now;
+            let last_up_ms = LAST_MOUSE_DRAG_END_MS.load(Ordering::Relaxed);
+            let dragging_now = lmb_now
+                || in_movesize
+                || fg_rect_moving
+                || (last_up_ms > 0 && now_ms_poll.saturating_sub(last_up_ms) < 700);
+
             let fg_changed = fg_raw != prev_fg_raw;
             prev_fg_raw = fg_raw;
-            if !is_home_or_overlay_fg && fg_raw != 0 && fg_changed {
+            if !dragging_now && !is_home_or_overlay_fg && fg_raw != 0 && fg_changed {
                 if let Some(ext) = capture_other_foreground_hwnd(HWND(home_hwnd_raw as *mut _)) {
                     if !is_windows_desktop_foreground() {
                         last_ext_fg_poll.store(ext, Ordering::Relaxed);
                     }
                 }
             }
-            if !is_home_or_overlay_fg
+            if !dragging_now
+                && !is_home_or_overlay_fg
                 && fg_raw != 0
                 && (was_home_fg
                     || (HOME_AWAKE_MIRROR.load(Ordering::Relaxed)
@@ -2752,7 +2913,7 @@ fn main() {
             was_home_fg = is_home_or_overlay_fg;
 
             // Fallback Task View watcher: only run EnumWindows when foreground HWND changes or every 8th tick (~96ms)
-            if fg_changed || tick_count % 8 == 0 {
+            if !dragging_now && (fg_changed || tick_count % 8 == 0) {
                 let tv_now = is_windows_task_view_open(HWND(home_hwnd_raw as *mut _));
                 if tv_now && !was_task_view {
                     let _ = p_events.send_event(UserEvent::WinTabTriggered);
@@ -2763,10 +2924,10 @@ fn main() {
             // Hook-free Win+D detection: detect Explorer desktop focus every 12ms (1 frame, <0.002ms single HWND check!)
             // while running full EnumWindows window-count check only on foreground changes or every 16th tick (~192ms).
             tick_count = tick_count.wrapping_add(1);
-            let is_desk = is_windows_desktop_foreground();
+            let is_desk = !dragging_now && is_windows_desktop_foreground();
             let mut fire_desk = is_desk && !was_desktop_fg;
             was_desktop_fg = is_desk;
-            if fg_changed || tick_count % 16 == 0 {
+            if !dragging_now && (fg_changed || tick_count % 16 == 0) {
                 let open_normal = count_open_normal_windows();
                 if prev_open_normal > 0 && open_normal == 0 {
                     fire_desk = true;
@@ -2790,12 +2951,19 @@ fn main() {
     let cached_running_windows: Arc<RwLock<Vec<RunningWindow>>> =
         Arc::new(RwLock::new(list_running_windows(&icons_dir)));
     let cache_for_refresh = Arc::clone(&cached_running_windows);
+    let running_refresh_seq = Arc::new(AtomicU64::new(0));
+    let seq_for_refresh = Arc::clone(&running_refresh_seq);
     let spawn_running_windows_refresh =
         move |p: EventLoopProxy<UserEvent>, ic: PathBuf, bwins: Vec<Value>| {
             let cache_ref = Arc::clone(&cache_for_refresh);
+            let seq_ref = Arc::clone(&seq_for_refresh);
+            let my_seq = seq_ref.fetch_add(1, Ordering::Relaxed) + 1;
             thread::spawn(move || {
+                // Stage 1 (~1-2ms): EnumWindows + cached icons ONLY -> push immediately to UI (<10ms end-to-end!)
                 let wins = list_running_windows(&ic);
-                let trays = list_tray_residents(&ic, &wins);
+                if seq_ref.load(Ordering::Relaxed) != my_seq {
+                    return;
+                }
                 if let Ok(mut g) = cache_ref.write() {
                     *g = wins.clone();
                 }
@@ -2803,6 +2971,14 @@ fn main() {
                     "type": "running_windows_result",
                     "windows": wins,
                     "browser_windows": bwins,
+                })));
+                // Stage 2 (async background): full process snapshot for tray residents, never blocking top-bar updates!
+                let trays = list_tray_residents(&ic, &wins);
+                if seq_ref.load(Ordering::Relaxed) != my_seq {
+                    return;
+                }
+                let _ = p.send_event(UserEvent::SendToHome(json!({
+                    "type": "tray_residents_result",
                     "tray_residents": trays,
                 })));
             });
@@ -3067,13 +3243,32 @@ fn main() {
                         _ => {}
                     }
                 } else if window_id == clipboard_win_id {
-                    if let WindowEvent::Focused(false) = win_ev {
-                        if clipboard_open && clipboard_opened_at.elapsed() >= Duration::from_millis(260) {
-                            clipboard_open = false;
-                            set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
-                            hide_overlay_window(clipboard_hwnd);
-                            let _ = clipboard_wv.set_visible(false);
+                    match win_ev {
+                        WindowEvent::Focused(true) => {
+                            if clipboard_open {
+                                let _ = clipboard_wv.focus();
+                            }
                         }
+                        WindowEvent::Focused(false) => {
+                            if clipboard_open
+                                && !cfg.settings.clipboard_pinned
+                                && clipboard_opened_at.elapsed() >= Duration::from_millis(260)
+                            {
+                                clipboard_open = false;
+                                set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
+                                hide_overlay_window(clipboard_hwnd);
+                                let _ = clipboard_wv.set_visible(false);
+                            }
+                        }
+                        WindowEvent::Moved(_) => {
+                            if clipboard_open {
+                                if let Some((cx, cy)) = get_window_top_left(clipboard_hwnd) {
+                                    cfg.settings.clipboard_pos_x = Some(cx);
+                                    cfg.settings.clipboard_pos_y = Some(cy);
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 } else if let Some(idx) = browser_wins.iter().position(|b| b.window.id() == window_id) {
                     match win_ev {
@@ -3158,9 +3353,12 @@ fn main() {
                         || fg_now == voice_ov_hwnd.0 as isize
                         || fg_now == top_hud_hwnd.0 as isize
                         || fg_now == side_cards_hwnd.0 as isize
+                        || fg_now == clipboard_hwnd.0 as isize
                         || is_cursor_inside_window(orb_hwnd)
                         || is_cursor_inside_window(side_cards_hwnd);
+                    let needs_lower = is_deck_raised || !is_pinned_to_bottom() || overview_open || sysmon_open;
                     if is_visible
+                        && needs_lower
                         && !voice_overlay_open
                         && !focus_on_own_overlay
                         && cfg.settings.desktop_mode
@@ -3702,33 +3900,23 @@ fn main() {
                     show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
                     eval_home(&home_wv, &json!({ "type": "toggle_file_hub" }));
                 }
-                UserEvent::SnapHudForWindow(target_hwnd) => {
-                    if interstellar_locked
-                        || (cfg.settings.suppress_hotkey_in_fullscreen_game && is_fullscreen_game_active())
-                        || last_snap_hk_at.elapsed() < Duration::from_millis(400)
-                    {
-                        return;
+                UserEvent::DailyTodoRefresh(today) => {
+                    let (changed, evicted) = refresh_todos_for_day(&mut cfg, &today);
+                    if changed {
+                        save_config_async(&config_path, &cfg);
+                        if !evicted.is_empty() {
+                            eval_home(&home_wv, &json!({
+                                "type": "todo_evict_anim",
+                                "evicted": evicted,
+                                "reason": "daily",
+                            }));
+                        }
+                        sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                        eval_top_hud(&top_hud_wv, &json!({
+                            "type": "hud_todos",
+                            "todos": &cfg.todos,
+                        }));
                     }
-                    last_snap_hk_at = Instant::now();
-                    if target_hwnd != 0 {
-                        snap_target_hwnd = target_hwnd;
-                    }
-                    let target_title = if snap_target_hwnd != 0 {
-                        snapshot_cached_running_windows()
-                            .into_iter()
-                            .find(|w| w.hwnd == snap_target_hwnd)
-                            .map(|w| w.title)
-                            .unwrap_or_else(|| "当前拖拽窗口".into())
-                    } else {
-                        "请选择要分屏的窗口".into()
-                    };
-                    overview_open = false;
-                    show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
-                    eval_home(&home_wv, &json!({
-                        "type": "open_snap_hud",
-                        "hwnd": snap_target_hwnd,
-                        "title": target_title,
-                    }));
                 }
                 UserEvent::SnapHudHotkey => {
                     if interstellar_locked
@@ -3898,6 +4086,7 @@ fn main() {
                                 "snap_rects": cap.snap_rects,
                             });
                             let _ = screenshot_wv.set_bounds(full_rect(cap.mon_w.max(320) as u32, cap.mon_h.max(240) as u32));
+                            show_screenshot_overlay_fullscreen(screenshot_hwnd, cap.mon_x, cap.mon_y, cap.mon_w, cap.mon_h);
                             screenshot_win.set_visible(true);
                             let _ = screenshot_wv.set_visible(true);
                             show_screenshot_overlay_fullscreen(screenshot_hwnd, cap.mon_x, cap.mon_y, cap.mon_w, cap.mon_h);
@@ -4366,11 +4555,18 @@ fn main() {
                         .unwrap_or_default();
                     let payload = json!({
                         "items": items_snap,
+                        "stickers": list_clipboard_stickers(&data_dir),
                         "media_base": format!("http://127.0.0.1:{}", media_server.port),
                         "media_token": media_server.token,
+                        "pinned_window": cfg.settings.clipboard_pinned,
                         "reset": true,
                     });
-                    let (cw, ch) = show_clipboard_overlay_centered(clipboard_hwnd);
+                    let saved_pos = if cfg.settings.clipboard_pinned {
+                        cfg.settings.clipboard_pos_x.zip(cfg.settings.clipboard_pos_y)
+                    } else {
+                        None
+                    };
+                    let (cw, ch) = show_clipboard_overlay_at(clipboard_hwnd, saved_pos);
                     let _ = clipboard_wv.set_bounds(full_rect(cw.max(360) as u32, ch.max(420) as u32));
                     clipboard_win.set_visible(true);
                     let _ = clipboard_wv.set_visible(true);
@@ -4380,7 +4576,13 @@ fn main() {
                     let _ = clipboard_wv.focus();
                     clipboard_open = true;
                     clipboard_opened_at = Instant::now();
-                    set_raw_escape_enabled(true);
+                    set_raw_escape_enabled(
+                        !cfg.settings.clipboard_pinned
+                            || voice_overlay_open
+                            || voice_overlay_preview_open
+                            || screenshot_active
+                            || long_shot_active.load(Ordering::Relaxed),
+                    );
                 }
                 UserEvent::ClipboardHistoryUpdated => {
                     if clipboard_open {
@@ -4390,29 +4592,144 @@ fn main() {
                             .unwrap_or_default();
                         let payload = json!({
                             "items": items_snap,
+                            "stickers": list_clipboard_stickers(&data_dir),
                             "media_base": format!("http://127.0.0.1:{}", media_server.port),
                             "media_token": media_server.token,
+                            "pinned_window": cfg.settings.clipboard_pinned,
                             "reset": false,
                         });
                         let js = format!("window.__setClipboardData && window.__setClipboardData({});", payload);
                         let _ = clipboard_wv.evaluate_script(&js);
                     }
                 }
+                UserEvent::ClipboardStickerImported(picked_opt) => {
+                    if let Some(src) = picked_opt {
+                        let src_path = Path::new(&src);
+                        if src_path.is_file() {
+                            let st_dir = data_dir.join("assets").join("stickers");
+                            let _ = std::fs::create_dir_all(&st_dir);
+                            let ext = src_path
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("png")
+                                .to_ascii_lowercase();
+                            let dst = st_dir.join(format!("sticker_{}.{}", now_secs(), ext));
+                            let _ = std::fs::copy(src_path, &dst);
+                        }
+                    }
+                    let items_snap = clip_history.lock().map(|g| g.items.clone()).unwrap_or_default();
+                    let payload = json!({
+                        "items": items_snap,
+                        "stickers": list_clipboard_stickers(&data_dir),
+                        "media_base": format!("http://127.0.0.1:{}", media_server.port),
+                        "media_token": media_server.token,
+                        "pinned_window": cfg.settings.clipboard_pinned,
+                        "reset": false,
+                    });
+                    let saved_pos = if cfg.settings.clipboard_pinned {
+                        cfg.settings.clipboard_pos_x.zip(cfg.settings.clipboard_pos_y)
+                    } else {
+                        None
+                    };
+                    let (cw, ch) = show_clipboard_overlay_at(clipboard_hwnd, saved_pos);
+                    let _ = clipboard_wv.set_bounds(full_rect(cw.max(360) as u32, ch.max(420) as u32));
+                    clipboard_win.set_visible(true);
+                    let _ = clipboard_wv.set_visible(true);
+                    let js = format!("window.__setClipboardData && window.__setClipboardData({});", payload);
+                    let _ = clipboard_wv.evaluate_script(&js);
+                    clipboard_win.set_focus();
+                    let _ = clipboard_wv.focus();
+                    clipboard_open = true;
+                }
                 UserEvent::ClipboardStudioIpc(raw) => {
                     if let Ok(msg) = serde_json::from_str::<Value>(&raw) {
-                        let push_cb_ui = |ch_ref: &Arc<std::sync::Mutex<ClipboardHistory>>| {
+                        let push_cb_ui = |ch_ref: &Arc<std::sync::Mutex<ClipboardHistory>>, pinned_now: bool| {
                             let items_snap = ch_ref.lock().map(|g| g.items.clone()).unwrap_or_default();
                             let payload = json!({
                                 "items": items_snap,
+                                "stickers": list_clipboard_stickers(&data_dir),
                                 "media_base": format!("http://127.0.0.1:{}", media_server.port),
                                 "media_token": media_server.token,
+                                "pinned_window": pinned_now,
                                 "reset": false,
                             });
                             let js = format!("window.__setClipboardData && window.__setClipboardData({});", payload);
                             let _ = clipboard_wv.evaluate_script(&js);
                         };
+                        let focus_paste_target = |prev_stage: &mut Option<StageTarget>,
+                                                  browser_wins_ref: &[BrowserWin],
+                                                  pinned_now: bool| {
+                            let target = if pinned_now {
+                                let ext = last_external_fg_shared.load(Ordering::Relaxed);
+                                if ext != 0
+                                    && ext != clipboard_hwnd.0 as isize
+                                    && ext != hwnd.0 as isize
+                                    && is_window_alive(ext)
+                                {
+                                    Some(StageTarget::ExternalWindow(ext))
+                                } else {
+                                    prev_stage.clone()
+                                }
+                            } else {
+                                prev_stage.take()
+                            };
+                            if let Some(prev) = target {
+                                match prev {
+                                    StageTarget::BuiltinBrowser(wid) => {
+                                        if let Some(bw) = browser_wins_ref.iter().find(|b| b.win_id == wid) {
+                                            let _ = show_app_window_fullscreen(bw.hwnd, true);
+                                            bw.window.set_focus();
+                                            let _ = bw.webview.focus();
+                                        }
+                                    }
+                                    StageTarget::ExternalWindow(h) => {
+                                        restore_and_focus_window(HWND(h as *mut _));
+                                    }
+                                }
+                            }
+                        };
                         match msg.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+                            "cb_drag_window" => {
+                                clipboard_opened_at = Instant::now();
+                                let _ = clipboard_win.drag_window();
+                                clipboard_opened_at = Instant::now();
+                                if let Some((cx, cy)) = get_window_top_left(clipboard_hwnd) {
+                                    cfg.settings.clipboard_pos_x = Some(cx);
+                                    cfg.settings.clipboard_pos_y = Some(cy);
+                                    if cfg.settings.clipboard_pinned {
+                                        save_config_async(&config_path, &cfg);
+                                    }
+                                }
+                            }
+                            "cb_toggle_pin_window" => {
+                                cfg.settings.clipboard_pinned = !cfg.settings.clipboard_pinned;
+                                if cfg.settings.clipboard_pinned {
+                                    if let Some((cx, cy)) = get_window_top_left(clipboard_hwnd) {
+                                        cfg.settings.clipboard_pos_x = Some(cx);
+                                        cfg.settings.clipboard_pos_y = Some(cy);
+                                    }
+                                }
+                                save_config_async(&config_path, &cfg);
+                                set_raw_escape_enabled(
+                                    voice_overlay_open
+                                        || voice_overlay_preview_open
+                                        || screenshot_active
+                                        || long_shot_active.load(Ordering::Relaxed)
+                                        || (clipboard_open && !cfg.settings.clipboard_pinned),
+                                );
+                                let _ = clipboard_wv.evaluate_script(&format!(
+                                    "window.__setClipboardPinned && window.__setClipboardPinned({});",
+                                    if cfg.settings.clipboard_pinned { "true" } else { "false" }
+                                ));
+                            }
                             "cb_close" => {
+                                if cfg.settings.clipboard_pinned {
+                                    if let Some((cx, cy)) = get_window_top_left(clipboard_hwnd) {
+                                        cfg.settings.clipboard_pos_x = Some(cx);
+                                        cfg.settings.clipboard_pos_y = Some(cy);
+                                        save_config_async(&config_path, &cfg);
+                                    }
+                                }
                                 clipboard_open = false;
                                 set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
                                 hide_overlay_window(clipboard_hwnd);
@@ -4438,7 +4755,7 @@ fn main() {
                                             g.save(&clip_history_path);
                                         }
                                     }
-                                    push_cb_ui(&clip_history);
+                                    push_cb_ui(&clip_history, cfg.settings.clipboard_pinned);
                                 }
                             }
                             "cb_delete" => {
@@ -4448,7 +4765,7 @@ fn main() {
                                             g.save(&clip_history_path);
                                         }
                                     }
-                                    push_cb_ui(&clip_history);
+                                    push_cb_ui(&clip_history, cfg.settings.clipboard_pinned);
                                 }
                             }
                             "cb_clear" => {
@@ -4456,35 +4773,156 @@ fn main() {
                                     g.clear_unpinned();
                                     g.save(&clip_history_path);
                                 }
-                                push_cb_ui(&clip_history);
+                                push_cb_ui(&clip_history, cfg.settings.clipboard_pinned);
                             }
-                            "cb_paste" => {
+                            "cb_paste_text" => {
+                                if let Some(txt) = msg.get("text").and_then(|v| v.as_str()) {
+                                    let pinned_now = cfg.settings.clipboard_pinned;
+                                    if msg.get("record_history").and_then(|v| v.as_bool()).unwrap_or(false) {
+                                        if let Ok(mut g) = clip_history.lock() {
+                                            if g.push_text(txt.to_string()) {
+                                                g.save(&clip_history_path);
+                                            }
+                                        }
+                                    }
+                                    if !pinned_now {
+                                        clipboard_open = false;
+                                        set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
+                                        hide_overlay_window(clipboard_hwnd);
+                                        let _ = clipboard_wv.set_visible(false);
+                                    } else {
+                                        push_cb_ui(&clip_history, true);
+                                    }
+                                    clip_suppress_seq.store(true, Ordering::Relaxed);
+                                    copy_text_to_clipboard(txt);
+                                    focus_paste_target(&mut clipboard_prev_stage, &browser_wins, pinned_now);
+                                    thread::spawn(|| {
+                                        thread::sleep(Duration::from_millis(85));
+                                        send_ctrl_v_paste();
+                                    });
+                                }
+                            }
+                            "cb_copy_text" => {
+                                if let Some(txt) = msg.get("text").and_then(|v| v.as_str()) {
+                                    let pinned_now = cfg.settings.clipboard_pinned;
+                                    if msg.get("record_history").and_then(|v| v.as_bool()).unwrap_or(false) {
+                                        if let Ok(mut g) = clip_history.lock() {
+                                            if g.push_text(txt.to_string()) {
+                                                g.save(&clip_history_path);
+                                            }
+                                        }
+                                    }
+                                    clip_suppress_seq.store(true, Ordering::Relaxed);
+                                    copy_text_to_clipboard(txt);
+                                    if !pinned_now {
+                                        clipboard_open = false;
+                                        set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
+                                        hide_overlay_window(clipboard_hwnd);
+                                        let _ = clipboard_wv.set_visible(false);
+                                        focus_paste_target(&mut clipboard_prev_stage, &browser_wins, false);
+                                    } else {
+                                        push_cb_ui(&clip_history, true);
+                                    }
+                                }
+                            }
+                            "cb_paste_image_file" => {
+                                if let Some(pth) = msg.get("path").and_then(|v| v.as_str()) {
+                                    let p_buf = PathBuf::from(pth);
+                                    let pinned_now = cfg.settings.clipboard_pinned;
+                                    if !pinned_now {
+                                        clipboard_open = false;
+                                        set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
+                                        hide_overlay_window(clipboard_hwnd);
+                                        let _ = clipboard_wv.set_visible(false);
+                                    }
+                                    if p_buf.is_file() {
+                                        clip_suppress_seq.store(true, Ordering::Relaxed);
+                                        if copy_image_file_to_clipboard(&p_buf).is_ok() {
+                                            focus_paste_target(&mut clipboard_prev_stage, &browser_wins, pinned_now);
+                                            thread::spawn(|| {
+                                                thread::sleep(Duration::from_millis(95));
+                                                send_ctrl_v_paste();
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                            "cb_save_sticker_from_clip" => {
                                 if let Some(id) = msg.get("id").and_then(|v| v.as_u64()) {
+                                    let img_path = clip_history
+                                        .lock()
+                                        .ok()
+                                        .and_then(|g| g.items.iter().find(|i| i.id == id).and_then(|i| i.image_path.clone()));
+                                    if let Some(src) = img_path {
+                                        let src_p = Path::new(&src);
+                                        if src_p.is_file() {
+                                            let st_dir = data_dir.join("assets").join("stickers");
+                                            let _ = std::fs::create_dir_all(&st_dir);
+                                            let ext = src_p.extension().and_then(|s| s.to_str()).unwrap_or("png");
+                                            let dst = st_dir.join(format!("sticker_{}_{}.{}", now_secs(), id, ext));
+                                            let _ = std::fs::copy(src_p, &dst);
+                                        }
+                                    }
+                                    push_cb_ui(&clip_history, cfg.settings.clipboard_pinned);
+                                }
+                            }
+                            "cb_import_sticker" => {
+                                clipboard_open = false;
+                                hide_overlay_window(clipboard_hwnd);
+                                let _ = clipboard_wv.set_visible(false);
+                                let p_imp = proxy.clone();
+                                thread::spawn(move || {
+                                    let picked = pick_path_dialog("cover");
+                                    let _ = p_imp.send_event(UserEvent::ClipboardStickerImported(picked));
+                                });
+                            }
+                            "cb_delete_sticker" => {
+                                if let Some(pth) = msg.get("path").and_then(|v| v.as_str()) {
+                                    let st_dir = data_dir.join("assets").join("stickers");
+                                    let target = PathBuf::from(pth);
+                                    if target.starts_with(&st_dir) {
+                                        let _ = std::fs::remove_file(&target);
+                                    }
+                                    push_cb_ui(&clip_history, cfg.settings.clipboard_pinned);
+                                }
+                            }
+                            "cb_copy" => {
+                                if let Some(id) = msg.get("id").and_then(|v| v.as_u64()) {
+                                    let pinned_now = cfg.settings.clipboard_pinned;
                                     let entry_opt = clip_history
                                         .lock()
                                         .ok()
                                         .and_then(|g| g.items.iter().find(|i| i.id == id).cloned());
-                                    clipboard_open = false;
-                                    set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
-                                    hide_overlay_window(clipboard_hwnd);
-                                    let _ = clipboard_wv.set_visible(false);
+                                    if let Some(entry) = entry_opt {
+                                        clip_suppress_seq.store(true, Ordering::Relaxed);
+                                        let _ = restore_entry_to_clipboard(&entry);
+                                    }
+                                    if !pinned_now {
+                                        clipboard_open = false;
+                                        set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
+                                        hide_overlay_window(clipboard_hwnd);
+                                        let _ = clipboard_wv.set_visible(false);
+                                        focus_paste_target(&mut clipboard_prev_stage, &browser_wins, false);
+                                    }
+                                }
+                            }
+                            "cb_paste" => {
+                                if let Some(id) = msg.get("id").and_then(|v| v.as_u64()) {
+                                    let pinned_now = cfg.settings.clipboard_pinned;
+                                    let entry_opt = clip_history
+                                        .lock()
+                                        .ok()
+                                        .and_then(|g| g.items.iter().find(|i| i.id == id).cloned());
+                                    if !pinned_now {
+                                        clipboard_open = false;
+                                        set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
+                                        hide_overlay_window(clipboard_hwnd);
+                                        let _ = clipboard_wv.set_visible(false);
+                                    }
                                     if let Some(entry) = entry_opt {
                                         clip_suppress_seq.store(true, Ordering::Relaxed);
                                         if restore_entry_to_clipboard(&entry).is_ok() {
-                                            if let Some(prev) = clipboard_prev_stage.take() {
-                                                match prev {
-                                                    StageTarget::BuiltinBrowser(wid) => {
-                                                        if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
-                                                            let _ = show_app_window_fullscreen(bw.hwnd, true);
-                                                            bw.window.set_focus();
-                                                            let _ = bw.webview.focus();
-                                                        }
-                                                    }
-                                                    StageTarget::ExternalWindow(h) => {
-                                                        restore_and_focus_window(HWND(h as *mut _));
-                                                    }
-                                                }
-                                            }
+                                            focus_paste_target(&mut clipboard_prev_stage, &browser_wins, pinned_now);
                                             thread::spawn(move || {
                                                 thread::sleep(Duration::from_millis(75));
                                                 send_ctrl_v_paste();
@@ -4635,18 +5073,28 @@ fn main() {
                         260,
                     );
                 }
-                UserEvent::RawWinReleased => {
+                UserEvent::RawWinReleased | UserEvent::WinTabBridgeConfirm => {
                     if overview_open && overview_opened_by_win_tab {
                         overview_opened_by_win_tab = false;
                         OVERVIEW_WIN_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                        OVERVIEW_WINTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
                         eval_home(&home_wv, &json!({ "type": "confirm_overview_selected" }));
+                    }
+                }
+                UserEvent::WinTabBridgeCancel => {
+                    if overview_open {
+                        overview_open = false;
+                        overview_opened_by_win_tab = false;
+                        OVERVIEW_WIN_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                        OVERVIEW_WINTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
+                        eval_home(&home_wv, &json!({ "type": "close_overview" }));
                     }
                 }
                 UserEvent::NativeAltTabHotkey(hk_dir) => {
                     if interstellar_locked {
                         return;
                     }
-                    if last_native_alttab_at.elapsed() < Duration::from_millis(45) {
+                    if last_native_alttab_at.elapsed() < Duration::from_millis(35) {
                         return;
                     }
                     last_native_alttab_at = Instant::now();
@@ -4655,52 +5103,81 @@ fn main() {
                         overview_open = false;
                         overview_opened_by_win_tab = false;
                         OVERVIEW_WIN_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                        OVERVIEW_WINTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
                         eval_home(&home_wv, &json!({ "type": "close_overview" }));
                     }
-                    let wins_snap = snapshot_cached_running_windows();
-                    let (cards_vec, payload) = build_side_cards_payload(
-                        &cfg,
-                        &wins_snap,
-                        &browser_wins,
-                        &side_cards_previews,
-                        &media_server,
-                    );
-                    if cards_vec.is_empty() {
-                        return;
-                    }
-                    if !side_cards_visible {
-                        let (scw, sch) = show_side_cards_overlay_right_edge(side_cards_hwnd);
-                        let _ = side_cards_wv.set_bounds(full_rect(scw.max(220) as u32, sch.max(280) as u32));
-                        let _ = side_cards_wv.set_visible(true);
-                        side_cards_visible = true;
-                    }
-                    reassert_overlay_topmost(side_cards_hwnd);
                     let first_open = !native_alttab_open;
+                    if first_open || alttab_cards.is_empty() {
+                        let wins_snap = snapshot_cached_running_windows();
+                        let (cards_vec, payload) = build_side_cards_payload(
+                            &cfg,
+                            &wins_snap,
+                            &browser_wins,
+                            &side_cards_previews,
+                            &media_server,
+                        );
+                        if cards_vec.is_empty() {
+                            return;
+                        }
+                        let n = cards_vec.len();
+                        alttab_selected_idx = if n <= 1 {
+                            0
+                        } else if dir < 0 {
+                            n - 1
+                        } else {
+                            1
+                        };
+                        alttab_cards = cards_vec;
+                        if !side_cards_visible {
+                            let (scw, sch) = show_side_cards_overlay_right_edge(side_cards_hwnd);
+                            let _ = side_cards_wv.set_bounds(full_rect(scw.max(220) as u32, sch.max(280) as u32));
+                            let _ = side_cards_wv.set_visible(true);
+                            side_cards_visible = true;
+                        }
+                        reassert_overlay_topmost(side_cards_hwnd);
+                        eval_side_cards(&side_cards_wv, &payload);
+                    } else {
+                        let n = alttab_cards.len();
+                        alttab_selected_idx =
+                            ((alttab_selected_idx as isize + dir as isize).rem_euclid(n as isize))
+                                as usize;
+                        if !side_cards_visible {
+                            let (scw, sch) = show_side_cards_overlay_right_edge(side_cards_hwnd);
+                            let _ = side_cards_wv.set_bounds(full_rect(scw.max(220) as u32, sch.max(280) as u32));
+                            let _ = side_cards_wv.set_visible(true);
+                            side_cards_visible = true;
+                        }
+                        reassert_overlay_topmost(side_cards_hwnd);
+                    }
                     native_alttab_open = true;
                     NATIVE_ALTTAB_ACTIVE.store(true, Ordering::Relaxed);
                     NATIVE_ALTTAB_OPENED_MS.store(raw_monotonic_ms(), Ordering::Relaxed);
-                    if first_open {
-                        eval_side_cards(&side_cards_wv, &payload);
-                    }
                     eval_side_cards(&side_cards_wv, &json!({
                         "type": "switcher_step",
                         "delta": dir,
                         "first_open": first_open,
+                        "active_idx": alttab_selected_idx,
                     }));
                 }
                 UserEvent::NativeAltTabHoldRepeatTick => {
-                    if native_alttab_open && NATIVE_ALTTAB_ACTIVE.load(Ordering::Relaxed) {
+                    if native_alttab_open && NATIVE_ALTTAB_ACTIVE.load(Ordering::Relaxed) && !alttab_cards.is_empty() {
                         let dir = if is_shift_key_held() { -1 } else { 1 };
+                        let n = alttab_cards.len();
+                        alttab_selected_idx =
+                            ((alttab_selected_idx as isize + dir as isize).rem_euclid(n as isize))
+                                as usize;
                         eval_side_cards(&side_cards_wv, &json!({
                             "type": "switcher_step",
                             "delta": dir,
                             "first_open": false,
+                            "active_idx": alttab_selected_idx,
                         }));
                     }
                 }
                 UserEvent::NativeAltTabCancel => {
                     if native_alttab_open {
                         native_alttab_open = false;
+                        alttab_cards.clear();
                         NATIVE_ALTTAB_ACTIVE.store(false, Ordering::Relaxed);
                         NATIVE_ALTTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
                         eval_side_cards(&side_cards_wv, &json!({ "type": "switcher_cancel" }));
@@ -4721,7 +5198,9 @@ fn main() {
                         native_alttab_open = false;
                         NATIVE_ALTTAB_ACTIVE.store(false, Ordering::Relaxed);
                         NATIVE_ALTTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
-                        eval_side_cards(&side_cards_wv, &json!({ "type": "switcher_confirm" }));
+                        let chosen = alttab_cards.get(alttab_selected_idx).cloned();
+                        alttab_cards.clear();
+                        eval_side_cards(&side_cards_wv, &json!({ "type": "switcher_cancel" }));
                         let want_sc = side_cards_enabled_in_cfg(&cfg)
                             && !side_cards_in_game_hidden
                             && !interstellar_locked
@@ -4731,6 +5210,55 @@ fn main() {
                             side_cards_visible = false;
                             hide_overlay_window(side_cards_hwnd);
                             let _ = side_cards_wv.set_visible(false);
+                        }
+                        if let Some(cur) = chosen {
+                            let kind = cur.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+                            if kind == "win" {
+                                if let Some(h) = cur.get("hwnd").and_then(|v| v.as_i64()) {
+                                    if h != 0 {
+                                        win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
+                                        let all_wins = snapshot_cached_running_windows();
+                                        // Keep other open apps visible on screen so Alt+Tab & clicked apps coexist naturally!
+                                        if focus_external_window_with_backdrop(hwnd, h as isize, &all_wins, false) {
+                                            is_deck_raised = false;
+                                            home_awake_flag.store(false, Ordering::Relaxed);
+                                            HOME_AWAKE_MIRROR.store(false, Ordering::Relaxed);
+                                            audio_ctrl.set_active(false);
+                                            let _ = home_wv.evaluate_script("window.__deckPause && window.__deckPause(true);");
+                                            stage_memory.record(StageTarget::ExternalWindow(h as isize), &cfg.settings.active_desktop_id);
+                                        }
+                                    }
+                                }
+                            } else if kind == "web" {
+                                if let Some(wid) = cur.get("win_id").and_then(|v| v.as_u64()) {
+                                    if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
+                                        win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
+                                        hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
+                                        let _ = show_app_window_fullscreen(bw.hwnd, true);
+                                        bw.window.set_focus();
+                                        let _ = bw.webview.focus();
+                                        stage_memory.record(StageTarget::BuiltinBrowser(wid), &cfg.settings.active_desktop_id);
+                                    }
+                                }
+                            } else if kind == "item" {
+                                if let Some(iid) = cur.get("item_id").and_then(|v| v.as_str()) {
+                                    if let Some(item) = cfg.items.iter().find(|i| i.id == iid).cloned() {
+                                        if item.kind == ItemKind::Web {
+                                            let target_url = item.last_url.clone().unwrap_or_else(|| item.target.clone());
+                                            let _ = proxy.send_event(UserEvent::HomeIpc(
+                                                json!({
+                                                    "type": "open_web",
+                                                    "item_id": item.id,
+                                                    "url": target_url,
+                                                })
+                                                .to_string(),
+                                            ));
+                                        } else {
+                                            let _ = launch_target(&item.target, item.launch_args.as_deref());
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -4995,7 +5523,7 @@ fn main() {
                     }
                 }
                 UserEvent::RawEscapePressed => {
-                    if clipboard_open {
+                    if clipboard_open && (!cfg.settings.clipboard_pinned || get_foreground_hwnd_raw() == clipboard_hwnd.0 as isize) {
                         clipboard_open = false;
                         set_raw_escape_enabled(voice_overlay_open || voice_overlay_preview_open || screenshot_active || long_shot_active.load(Ordering::Relaxed));
                         hide_overlay_window(clipboard_hwnd);
@@ -5427,7 +5955,9 @@ fn main() {
                             side_cards_previews.insert(k.to_string(), p.to_string());
                         }
                     }
-                    if matches!(ev_type, "running_windows_result" | "overview_previews_batch" | "overview_preview_ready") {
+                    if matches!(ev_type, "running_windows_result" | "overview_previews_batch" | "overview_preview_ready")
+                        && !native_alttab_open
+                    {
                         let want_sc = side_cards_enabled_in_cfg(&cfg)
                             && !side_cards_in_game_hidden
                             && !interstellar_locked
@@ -5898,7 +6428,11 @@ fn main() {
                     }
                 }
                 UserEvent::OrbBgTick(is_light) => {
-                    if is_left_mouse_button_down() {
+                    let last_drag_ms = LAST_MOUSE_DRAG_END_MS.load(Ordering::Relaxed);
+                    if is_left_mouse_button_down()
+                        || is_foreground_in_movesize()
+                        || (last_drag_ms > 0 && raw_monotonic_ms().saturating_sub(last_drag_ms) < 750)
+                    {
                         return;
                     }
                     let cur_mon = cursor_monitor_rect();
@@ -5957,6 +6491,9 @@ fn main() {
                 }
                 UserEvent::SideCardsGameSync(in_game) => {
                     side_cards_in_game_hidden = in_game;
+                    if native_alttab_open {
+                        return;
+                    }
                     if in_game || !side_cards_enabled_in_cfg(&cfg) || interstellar_locked || overview_open {
                         if side_cards_visible {
                             side_cards_visible = false;
@@ -5980,7 +6517,8 @@ fn main() {
                                     if h != 0 {
                                         win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
                                         let all_wins = snapshot_cached_running_windows();
-                                        if focus_external_window_with_backdrop(hwnd, h as isize, &all_wins, true) {
+                                        // Keep other open apps visible on screen so Alt+Tab & clicked apps coexist naturally!
+                                        if focus_external_window_with_backdrop(hwnd, h as isize, &all_wins, false) {
                                             is_deck_raised = false;
                                             home_awake_flag.store(false, Ordering::Relaxed);
                                             HOME_AWAKE_MIRROR.store(false, Ordering::Relaxed);
@@ -6005,7 +6543,15 @@ fn main() {
                                 if let Some(iid) = msg.get("item_id").and_then(|v| v.as_str()) {
                                     if let Some(item) = cfg.items.iter().find(|i| i.id == iid).cloned() {
                                         if item.kind == ItemKind::Web {
-                                            let _ = launch_url_in_edge_app(&item.target);
+                                            let target_url = item.last_url.clone().unwrap_or_else(|| item.target.clone());
+                                            let _ = proxy.send_event(UserEvent::HomeIpc(
+                                                json!({
+                                                    "type": "open_web",
+                                                    "item_id": item.id,
+                                                    "url": target_url,
+                                                })
+                                                .to_string(),
+                                            ));
                                         } else {
                                             let target = item.target.clone();
                                             let args = item.launch_args.clone();
@@ -6049,8 +6595,27 @@ fn main() {
                         }
                     }
                 }
+                UserEvent::WindowCountChangedRefresh => {
+                    // Never drop OS window lifecycle events due to ordinary mouse clicks (like clicking 'X' to close)!
+                    // Updating the top-bar JSON list does not touch external window focus or Z-order.
+                    if native_alttab_open || is_os_window_movesize_active() {
+                        return;
+                    }
+                    if is_visible && !interstellar_locked && !is_fullscreen_game_active() {
+                        spawn_running_windows_refresh(
+                            proxy.clone(),
+                            icons_dir.clone(),
+                            browser_windows_payload(&browser_wins),
+                        );
+                    }
+                }
                 UserEvent::PeriodicRefreshWindows => {
-                    if is_left_mouse_button_down() {
+                    let last_drag_ms = LAST_MOUSE_DRAG_END_MS.load(Ordering::Relaxed);
+                    if is_left_mouse_button_down()
+                        || is_foreground_in_movesize()
+                        || native_alttab_open
+                        || (last_drag_ms > 0 && raw_monotonic_ms().saturating_sub(last_drag_ms) < 750)
+                    {
                         return;
                     }
                     let want_sc = side_cards_enabled_in_cfg(&cfg)
@@ -6706,9 +7271,11 @@ fn main() {
                                 if let Some(u) = msg.get("url").and_then(|v| v.as_str()) {
                                     if is_safe_http_url(u) {
                                         bw.url = u.to_string();
-                                        if let Some(it) = cfg.items.iter_mut().find(|i| i.id == bw.item_id) {
-                                            it.last_url = Some(u.to_string());
-                                            save_config_async(&config_path, &cfg);
+                                        if !bw.incognito {
+                                            if let Some(it) = cfg.items.iter_mut().find(|i| i.id == bw.item_id) {
+                                                it.last_url = Some(u.to_string());
+                                                save_config_async(&config_path, &cfg);
+                                            }
                                         }
                                     }
                                 }
@@ -6725,7 +7292,13 @@ fn main() {
                         }
                         "open_in_edge_app" => {
                             let u_opt = msg.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            if launch_url_in_edge_app(&u_opt) {
+                            let bw_incog = browser_wins
+                                .iter()
+                                .find(|b| b.win_id == wid)
+                                .map(|b| b.incognito)
+                                .unwrap_or(false)
+                                || cfg.settings.browser_incognito_mode;
+                            if launch_url_in_edge_app(&u_opt, bw_incog) {
                                 if let Some(pos) = browser_wins.iter().position(|b| b.win_id == wid) {
                                     let _ = browser_wins.remove(pos);
                                 }
@@ -6740,11 +7313,13 @@ fn main() {
                         "close_self" => {
                             if let Some(pos) = browser_wins.iter().position(|b| b.win_id == wid) {
                                 let removed = browser_wins.remove(pos);
-                                let u_opt = msg.get("url").and_then(|v| v.as_str()).unwrap_or(&removed.url);
-                                if is_safe_http_url(u_opt) {
-                                    if let Some(it) = cfg.items.iter_mut().find(|i| i.id == removed.item_id) {
-                                        it.last_url = Some(u_opt.to_string());
-                                        save_config_async(&config_path, &cfg);
+                                if !removed.incognito {
+                                    let u_opt = msg.get("url").and_then(|v| v.as_str()).unwrap_or(&removed.url);
+                                    if is_safe_http_url(u_opt) {
+                                        if let Some(it) = cfg.items.iter_mut().find(|i| i.id == removed.item_id) {
+                                            it.last_url = Some(u_opt.to_string());
+                                            save_config_async(&config_path, &cfg);
+                                        }
                                     }
                                 }
                             }
@@ -6761,23 +7336,36 @@ fn main() {
                                 if is_safe_http_url(u) {
                                     let page_title = msg.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
                                     let mut item_id = String::new();
+                                    let mut bw_incog = false;
                                     if let Some(bw) = browser_wins.iter_mut().find(|b| b.win_id == wid) {
                                         bw.url = u.to_string();
                                         item_id = bw.item_id.clone();
+                                        bw_incog = bw.incognito;
                                         if !page_title.is_empty() {
-                                            bw.title = page_title.to_string();
-                                            bw.window.set_title(page_title);
+                                            let display_title = if bw.incognito && !page_title.starts_with("🕶") {
+                                                format!("🕶 {}", page_title)
+                                            } else {
+                                                page_title.to_string()
+                                            };
+                                            bw.title = display_title.clone();
+                                            bw.window.set_title(&display_title);
                                         }
                                     }
-                                    if let Some(it) = cfg.items.iter_mut().find(|i| i.id == item_id) {
-                                        it.last_url = Some(u.to_string());
-                                    }
-                                    record_recent_visit(&mut cfg, &item_id, page_title, u);
-                                    sync_last_open_webs(&mut cfg, &browser_wins);
-                                    save_config_async(&config_path, &cfg);
-                                    sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
-                                    if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
-                                        push_recent_to_content(&bw.webview, &cfg.recent_visits);
+                                    if !bw_incog {
+                                        if let Some(it) = cfg.items.iter_mut().find(|i| i.id == item_id) {
+                                            it.last_url = Some(u.to_string());
+                                        }
+                                        record_recent_visit(&mut cfg, &item_id, page_title, u);
+                                        sync_last_open_webs(&mut cfg, &browser_wins);
+                                        let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+                                        save_config_async(&config_path, &cfg);
+                                        if !evicted.is_empty() {
+                                            eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                        }
+                                        sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                                        if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
+                                            push_recent_to_content(&bw.webview, &cfg.recent_visits);
+                                        }
                                     }
                                     spawn_running_windows_refresh(
                                         proxy.clone(),
@@ -6789,7 +7377,13 @@ fn main() {
                         }
                         "request_recent" => {
                             if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
-                                push_recent_to_content(&bw.webview, &cfg.recent_visits);
+                                if bw.incognito {
+                                    let _ = bw.webview.evaluate_script(
+                                        "window.__imdeckSetIncognito && window.__imdeckSetIncognito(true);",
+                                    );
+                                } else {
+                                    push_recent_to_content(&bw.webview, &cfg.recent_visits);
+                                }
                             }
                         }
                         "web_open_recent" => {
@@ -7361,6 +7955,47 @@ fn main() {
                                 });
                             }
                         }
+                        "spotlight_ai_search" => {
+                            let req_id = msg.get("req_id").and_then(|v| v.as_u64()).unwrap_or(0);
+                            let query = msg.get("query").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                            let candidates: Vec<(String, String, String)> = msg
+                                .get("candidates")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|it| {
+                                            let id = it.get("id").and_then(|v| v.as_str())?.to_string();
+                                            let n = it.get("n").and_then(|v| v.as_str())?.to_string();
+                                            let k = it.get("k").and_then(|v| v.as_str()).unwrap_or("app").to_string();
+                                            Some((id, n, k))
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let api_key = load_api_key(&data_dir);
+                            if !api_key.trim().is_empty() && !query.is_empty() && !candidates.is_empty() {
+                                let base_url = cfg.settings.ai.api_base_url.clone();
+                                let model = cfg.settings.ai.model.clone();
+                                let p = proxy.clone();
+                                thread::spawn(move || {
+                                    let matches = fetch_spotlight_ai_matches(&base_url, &api_key, &model, &query, &candidates)
+                                        .unwrap_or_default();
+                                    let _ = p.send_event(UserEvent::SendToHome(json!({
+                                        "type": "spotlight_ai_result",
+                                        "req_id": req_id,
+                                        "query": query,
+                                        "matches": matches,
+                                    })));
+                                });
+                            } else {
+                                eval_home(&home_wv, &json!({
+                                    "type": "spotlight_ai_result",
+                                    "req_id": req_id,
+                                    "query": query,
+                                    "matches": [],
+                                }));
+                            }
+                        }
                         "fetch_song_story" => {
                             let title = msg.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
                             let artist = msg.get("artist").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -7517,7 +8152,7 @@ fn main() {
                                                     minimize_window(bw.hwnd);
                                                 }
                                             }
-                                            if focus_external_window_with_backdrop(hwnd, ext_h, &all_wins, true) {
+                                            if focus_external_window_with_backdrop(hwnd, ext_h, &all_wins, false) {
                                                 is_deck_raised = false;
                                                 home_awake_flag.store(false, Ordering::Relaxed);
                                                 HOME_AWAKE_MIRROR.store(false, Ordering::Relaxed);
@@ -7724,7 +8359,11 @@ fn main() {
                                         sync_active_mode_filter(&data_dir, &cfg);
                                         let _ = spawn_mode_hardware_automation(&cfg, &mode_hw_gen);
                                     }
+                                    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
                                     save_config_async(&config_path, &cfg);
+                                    if !evicted.is_empty() {
+                                        eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                    }
                                     sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
                                     send_toast(&home_wv, &format!("已删除桌面「{}」", removed.name));
                                 }
@@ -7781,7 +8420,11 @@ fn main() {
                                         cfg.settings.active_mode = "all".to_string();
                                         sync_active_mode_filter(&data_dir, &cfg);
                                     }
+                                    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
                                     save_config_async(&config_path, &cfg);
+                                    if !evicted.is_empty() {
+                                        eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                    }
                                     sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
                                     send_toast(&home_wv, &format!("已删除自定义模式「{}」", removed.name));
                                 }
@@ -8051,7 +8694,11 @@ fn main() {
                             if let Some(tid) = msg.get("id").and_then(|v| v.as_str()) {
                                 if let Some(td) = cfg.todos.iter_mut().find(|t| t.id == tid) {
                                     td.done = true;
+                                    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
                                     save_config_async(&config_path, &cfg);
+                                    if !evicted.is_empty() {
+                                        eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                    }
                                     sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
                                 }
                             }
@@ -8106,8 +8753,11 @@ fn main() {
                                         created_at: now_secs(),
                                     },
                                 );
-                                cfg.todos.truncate(30);
+                                let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
                                 save_config_async(&config_path, &cfg);
+                                if !evicted.is_empty() {
+                                    eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                }
                                 sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
 
                                 let target = Some((session_id, session_source));
@@ -8343,7 +8993,7 @@ fn main() {
                                     };
                                     let full_url = format!("{}{}", base, clean_sub);
                                     let is_creator = clean_sub.starts_with("/creator");
-                                    let ok = launch_url_in_edge_app(&full_url);
+                                    let ok = launch_url_in_edge_app(&full_url, false);
                                     let _ = p_os.send_event(UserEvent::SendToHome(json!({
                                         "type": "toast",
                                         "message": if ok {
@@ -8635,6 +9285,23 @@ fn main() {
                                 hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, last_fg_before_deck, true);
                             } else {
                                 filehub_opened_over_external = false;
+                            }
+                        }
+                        "launch_installed_app" => {
+                            let path = msg.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            let title = msg.get("title").and_then(|v| v.as_str()).unwrap_or("应用").to_string();
+                            if !path.is_empty() {
+                                win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
+                                hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
+                                let p_launch = proxy.clone();
+                                thread::spawn(move || {
+                                    if let Err(e) = launch_target(&path, None) {
+                                        let _ = p_launch.send_event(UserEvent::SendToHome(json!({
+                                            "type": "toast",
+                                            "message": format!("启动「{}」失败: {}", title, e),
+                                        })));
+                                    }
+                                });
                             }
                         }
                         "fh_open" => {
@@ -9134,7 +9801,7 @@ fn main() {
                                 overview_open = false;
                                 sysmon_open = false;
                                 hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
-                                if launch_url_in_edge_app(&url) {
+                                if launch_url_in_edge_app(&url, false) {
                                     let prefix = if kill_conflict {
                                         "⚡ 已退出本地冲突驱动并用 Edge 打开"
                                     } else {
@@ -9347,7 +10014,11 @@ fn main() {
                                             created_at: now_secs(),
                                         },
                                     );
+                                    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
                                     save_config_async(&config_path, &cfg);
+                                    if !evicted.is_empty() {
+                                        eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                    }
                                     sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
                                     if cfg.settings.top_hud_enabled {
                                         if !top_hud_visible {
@@ -9510,7 +10181,11 @@ fn main() {
                                     } else {
                                         cfg.script_tools.push(st);
                                     }
+                                    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
                                     save_config_async(&config_path, &cfg);
+                                    if !evicted.is_empty() {
+                                        eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                    }
                                     sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
                                     send_toast(&home_wv, "封装脚本工具已保存");
                                 }
@@ -10292,6 +10967,23 @@ fn main() {
                                             logs.push(format!("已切换至 {} 模式（收起 {} 个非白名单窗口）", mode, n));
                                         }
                                     }
+                                    "toggle_incognito_browser" => {
+                                        let enabled = step
+                                            .args
+                                            .get("enabled")
+                                            .and_then(|v| v.as_bool())
+                                            .unwrap_or(!cfg.settings.browser_incognito_mode);
+                                        cfg.settings.browser_incognito_mode = enabled;
+                                        save_config_async(&config_path, &cfg);
+                                        sync_home_state_force(&home_wv, &cfg, &media_server, &data_dir);
+                                        let msg_txt = if enabled {
+                                            "🕶 已开启全局无痕浏览模式（后续主舱与赛博斯打开的网页全部不留痕）"
+                                        } else {
+                                            "已关闭无痕浏览模式，恢复正常浏览"
+                                        };
+                                        send_toast(&home_wv, msg_txt);
+                                        logs.push(msg_txt.into());
+                                    }
                                     "open_web" => {
                                         let url = step.args.get("url").and_then(|v| v.as_str()).unwrap_or("");
                                         let item_id = step
@@ -10305,6 +10997,11 @@ fn main() {
                                             .and_then(|v| v.as_bool())
                                             .unwrap_or(false)
                                             || is_video_streaming_url(url);
+                                        let use_incognito = step
+                                            .args
+                                            .get("incognito")
+                                            .and_then(|v| v.as_bool())
+                                            .unwrap_or(cfg.settings.browser_incognito_mode);
                                         if is_safe_http_url(url) {
                                             should_dismiss_copilot = true;
                                             let _ = proxy.send_event(UserEvent::HomeIpc(
@@ -10313,10 +11010,15 @@ fn main() {
                                                     "item_id": item_id,
                                                     "url": url,
                                                     "pause_other_audio": pause_other,
+                                                    "incognito": use_incognito,
                                                 })
                                                 .to_string(),
                                             ));
-                                            logs.push(format!("已无边框打开 {}", step.label));
+                                            if use_incognito {
+                                                logs.push(format!("🕶 已以无痕模式打开 {}", step.label));
+                                            } else {
+                                                logs.push(format!("已无边框打开 {}", step.label));
+                                            }
                                         }
                                     }
                                     "resume_music" => {
@@ -10525,6 +11227,10 @@ fn main() {
                                                     created_at: now_secs(),
                                                 },
                                             );
+                                            let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+                                            if !evicted.is_empty() {
+                                                eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                            }
                                             logs.push(format!("已添加待办：{}", txt));
                                         }
                                         save_config_async(&config_path, &cfg);
@@ -10927,7 +11633,10 @@ fn main() {
                                             created_at: now_secs(),
                                         },
                                     );
-                                    cfg.todos.truncate(30);
+                                    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+                                    if !evicted.is_empty() {
+                                        eval_home(&home_wv, &json!({ "type": "todo_evict_anim", "evicted": evicted }));
+                                    }
                                     save_config_async(&config_path, &cfg);
                                 }
                             }
@@ -11119,7 +11828,6 @@ fn main() {
                                         minimize_window(other_bw.hwnd);
                                     }
                                 }
-                                minimize_other_normal_windows(None);
                                 if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
                                     hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
                                     let _ = show_app_window_fullscreen(bw.hwnd, true);
@@ -11231,13 +11939,10 @@ fn main() {
                                     "windows": window_desktop_map.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<HashMap<_, _>>(),
                                     "browsers": browser_desktop_map.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<HashMap<_, _>>(),
                                 }));
-                                // Single-focus stage isolation + Click-to-Toggle: focus target FIRST in <1ms!
-                                for bw in &browser_wins {
-                                    minimize_window(bw.hwnd);
-                                }
+                                // Multi-window coexistence: bring clicked app to foreground WITHOUT minimizing other open apps!
                                 let force_focus = msg.get("force_focus").and_then(|v| v.as_bool()).unwrap_or(false);
                                 let outcome = if force_focus {
-                                    if focus_external_window_with_backdrop(hwnd, h as isize, &all_wins, true) {
+                                    if focus_external_window_with_backdrop(hwnd, h as isize, &all_wins, false) {
                                         WindowFocusOutcome::Focused
                                     } else {
                                         WindowFocusOutcome::BlockedElevated
@@ -11247,7 +11952,7 @@ fn main() {
                                         hwnd,
                                         h as isize,
                                         &all_wins,
-                                        true,
+                                        false,
                                     )
                                 };
                                 match outcome {
@@ -11286,7 +11991,11 @@ fn main() {
                                 let bwins = browser_windows_payload(&browser_wins);
                                 thread::spawn(move || {
                                     thread::sleep(Duration::from_millis(260));
-                                    let wins = list_running_windows(&ic);
+                                    let mut wins = list_running_windows(&ic);
+                                    if wins.iter().any(|w| w.hwnd == h as isize) {
+                                        thread::sleep(Duration::from_millis(520));
+                                        wins = list_running_windows(&ic);
+                                    }
                                     let _ = p.send_event(UserEvent::SendToHome(json!({
                                         "type": "running_windows_result",
                                         "windows": wins,
@@ -11312,6 +12021,7 @@ fn main() {
                                 send_toast(&home_wv, "仅支持 http:// 或 https:// 网址");
                                 return;
                             }
+                            win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
                             let should_pause_other = msg
                                 .get("pause_other_audio")
                                 .and_then(|v| v.as_bool())
@@ -11323,10 +12033,26 @@ fn main() {
                             overview_open = false;
                             let allow_web = builtin_web_allowed(&cfg);
 
-                            // If this site card already has an open window, simply focus it without reloading!
+                            let navigate_exact = msg
+                                .get("navigate_exact")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let use_incognito = msg
+                                .get("incognito")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(cfg.settings.browser_incognito_mode);
+
+                            // If this site card already has an open window with matching incognito mode, focus it!
                             if item_id != "builtin-browser" {
-                                if let Some(existing) = browser_wins.iter().find(|b| b.item_id == item_id) {
+                                if let Some(existing) = browser_wins
+                                    .iter_mut()
+                                    .find(|b| b.item_id == item_id && b.incognito == use_incognito)
+                                {
                                     let existing_wid = existing.win_id;
+                                    if navigate_exact && !existing.url.eq_ignore_ascii_case(&url) {
+                                        let _ = existing.webview.load_url(&url);
+                                        existing.url = url.clone();
+                                    }
                                     hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
                                     let _ = show_app_window_fullscreen(existing.hwnd, true);
                                     existing.window.set_focus();
@@ -11344,15 +12070,29 @@ fn main() {
                                 return;
                             }
 
-                            let (card_title, brand_key, accent_color) = cfg
+                            let (mut card_title, brand_key, mut accent_color) = cfg
                                 .items
                                 .iter()
                                 .find(|i| i.id == item_id)
                                 .map(|i| (i.title.clone(), i.brand_key.clone(), i.accent_color.clone()))
                                 .unwrap_or_else(|| {
                                     let (bk, col) = detect_brand(&url);
-                                    ("内置极速浏览器".to_string(), bk, col)
+                                    (
+                                        if use_incognito {
+                                            "无痕极速浏览器".to_string()
+                                        } else {
+                                            "内置极速浏览器".to_string()
+                                        },
+                                        bk,
+                                        col,
+                                    )
                                 });
+                            if use_incognito {
+                                if !card_title.starts_with("🕶") {
+                                    card_title = format!("🕶 {}", card_title);
+                                }
+                                accent_color = "#a855f7".to_string();
+                            }
 
                             let bw_win = match WindowBuilder::new()
                                 .with_title(&card_title)
@@ -11377,6 +12117,7 @@ fn main() {
                             let cp = proxy.clone();
                             let nav_p = proxy.clone();
                             let wv = match WebViewBuilder::with_web_context(&mut content_ctx)
+                                .with_incognito(use_incognito)
                                 .with_url(&url)
                                 .with_user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36 Edg/136.0.0.0")
                                 .with_bounds(full_rect(bw_w.max(640) as u32, bw_h.max(480) as u32))
@@ -11401,10 +12142,17 @@ fn main() {
                             };
 
                             let _ = wv.zoom(if get_system_dpi_percent() >= 140 { 0.78 } else { 1.0 });
-                            record_recent_visit(&mut cfg, &item_id, &card_title, &url);
-                            save_config_async(&config_path, &cfg);
-                            push_recent_to_content(&wv, &cfg.recent_visits);
+                            if use_incognito {
+                                let _ = wv.evaluate_script(
+                                    "window.__imdeckSetIncognito && window.__imdeckSetIncognito(true);",
+                                );
+                            } else {
+                                record_recent_visit(&mut cfg, &item_id, &card_title, &url);
+                                save_config_async(&config_path, &cfg);
+                                push_recent_to_content(&wv, &cfg.recent_visits);
+                            }
                             hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, last_fg_before_deck, false);
+                            let _ = show_app_window_fullscreen(bw_hwnd, allow_web);
                             bw_win.set_focus();
                             let _ = wv.focus();
 
@@ -11415,15 +12163,18 @@ fn main() {
                                 url,
                                 brand_key,
                                 accent_color,
+                                incognito: use_incognito,
                                 window: bw_win,
                                 hwnd: bw_hwnd,
                                 webview: wv,
                             });
                             stage_memory.record(StageTarget::BuiltinBrowser(wid), &cfg.settings.active_desktop_id);
                             has_open_web_shared.store(true, Ordering::Relaxed);
-                            sync_last_open_webs(&mut cfg, &browser_wins);
-                            save_config_async(&config_path, &cfg);
-                            sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                            if !use_incognito {
+                                sync_last_open_webs(&mut cfg, &browser_wins);
+                                save_config_async(&config_path, &cfg);
+                                sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                            }
 
                             spawn_running_windows_refresh(
                                 proxy.clone(),
@@ -11464,19 +12215,28 @@ fn main() {
                                 }
                             }
                         }
-                        "open_web_in_edge" => {
+                        "open_web_in_edge" | "open_url_edge_app" => {
                             let url = msg.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
                             let item_id = msg.get("item_id").and_then(|v| v.as_str()).unwrap_or("builtin-browser").to_string();
                             let title = msg.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            if launch_url_in_edge_app(&url) {
+                            let use_incognito = msg
+                                .get("incognito")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(cfg.settings.browser_incognito_mode);
+                            win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
+                            if launch_url_in_edge_app(&url, use_incognito) {
                                 if is_video_streaming_url(&url) {
                                     pause_other_playing_audio(&last_music_state, &browser_wins, Some(&item_id));
                                 }
-                                record_recent_visit(&mut cfg, &item_id, &title, &url);
-                                save_config_async(&config_path, &cfg);
-                                sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                                if !use_incognito {
+                                    record_recent_visit(&mut cfg, &item_id, &title, &url);
+                                    save_config_async(&config_path, &cfg);
+                                    sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                                }
                                 hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, last_fg_before_deck, false);
-                                let toast_msg = if url.contains("gemini.google.com") {
+                                let toast_msg = if use_incognito {
+                                    "🕶 已通过无痕 Edge 独立窗打开（不留痕）"
+                                } else if url.contains("gemini.google.com") {
                                     "✨ 已通过 Edge 无边框独立窗打开 Gemini Ultra"
                                 } else if url.contains("aistudio.google.com") {
                                     "🔑 已通过 Edge 独立窗打开 Google AI Studio"
@@ -12174,6 +12934,52 @@ fn main() {
 }
 
 static OVERVIEW_BATCH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+fn list_clipboard_stickers(data_dir: &Path) -> Vec<Value> {
+    let st_dir = data_dir.join("assets").join("stickers");
+    let Ok(entries) = std::fs::read_dir(&st_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(u64, PathBuf, String)> = Vec::new();
+    for e in entries.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        let ext = p
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+            continue;
+        }
+        let mtime = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let name = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("表情")
+            .to_string();
+        files.push((mtime, p, name));
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files
+        .into_iter()
+        .take(60)
+        .map(|(_, p, name)| {
+            json!({
+                "path": p.to_string_lossy().to_string(),
+                "name": name,
+            })
+        })
+        .collect()
+}
 
 fn spawn_overview_batch_previews(
     proxy: EventLoopProxy<UserEvent>,

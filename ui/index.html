@@ -93,7 +93,7 @@
             <button type="button" class="hud-tool-item" id="btnQuickClipboard">
               <span class="ht-ico" aria-hidden="true">📋</span>
               <span class="ht-body"><b>剪贴板历史</b><small>图文记录 · 一键回填</small></span>
-              <span class="hint" aria-hidden="true"><kbd>Win+V</kbd></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+V</kbd></span>
             </button>
             <button type="button" class="hud-tool-item" id="btnQuickFileHub">
               <span class="ht-ico" aria-hidden="true">📁</span>
@@ -136,7 +136,7 @@
             <button type="button" class="hud-tool-item is-accent" id="btnOpenCopilot">
               <span class="ht-ico" aria-hidden="true">🎙</span>
               <span class="ht-body"><b>赛博斯 · CYBERUS</b><small>语音控制台 · 悬浮球</small></span>
-              <span class="hint" aria-hidden="true"><kbd>Alt+V</kbd></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+S</kbd></span>
             </button>
           </div>
         </div>
@@ -185,10 +185,10 @@
       <div class="wp-home-bottom-row">
         <div class="wp-home-dock" id="wpHomeDock"></div>
       </div>
-      <button class="wp-home-resume hidden" id="wpHomeResume" title="点击用 Edge 4K 继续观看">
+      <button class="wp-home-resume hidden" id="wpHomeResume" title="点击在内置无边框浏览器继续观看">
         <span class="wpr-play">▶</span>
         <div class="wpr-text">
-          <div class="wpr-kicker">上次在看 · Edge 4K</div>
+          <div class="wpr-kicker">上次在看 · 内置影院</div>
           <div class="wpr-title" id="wpResumeTitle"></div>
         </div>
       </button>
@@ -423,6 +423,8 @@
                 <button class="hud-btn" id="btnRestoreWebs">恢复上次网页</button>
                 <button class="hud-btn" id="btnRefreshMusic">同步播放音乐</button>
                 <button class="hud-btn" id="btnToggleStoryHub">歌曲意境：关</button>
+                <button class="hud-btn" id="btnToggleIncognitoHub" title="开启后，主舱内置浏览器、Edge 独立窗以及赛博斯帮你打开的所有网页全部自动进入无痕浏览（不留历史/Cookie）">🕶 无痕浏览：关</button>
+                <button class="hud-btn" id="btnOpenIncognitoNow" title="立刻打开一个独立的无痕浏览器窗口">🕶 立即开无痕窗</button>
                 <button class="hud-btn" id="btnOpenImport">导入书签与软件</button>
                 <button class="hud-btn" id="btnHideDeck">收起至桌面</button>
                 <button class="hud-btn" id="btnQuitAndRestoreWin" style="border-color:rgba(251,113,133,0.42);color:#fecdd3;" title="关闭主舱全部接管能力，100% 恢复原生 Windows 任务栏、快捷键与开机状态">🪟 退出并恢复原生 Windows</button>
@@ -432,7 +434,7 @@
             <div class="setting-group nx-card">
               <div class="nx-card-head">
                 <div>
-                  <h3>浏览足迹</h3>
+                  <h3>浏览足迹 <span id="hubIncognitoBadge" class="hidden" style="margin-left:8px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(168,85,247,0.22);color:#e9d5ff;border:1px solid rgba(192,132,252,0.45);vertical-align:middle;">🕶 无痕已开 · 暂停记录</span></h3>
                   <p class="nx-desc">重启永久保留的网页记录</p>
                 </div>
                 <div class="nx-btn-row">
@@ -1128,7 +1130,7 @@
       <!-- Preserved Minimal Todo List -->
       <div class="gs-todo-box">
         <div class="gs-todo-head">
-          <span>待办清单</span>
+          <span>待办清单 <small class="gs-todo-cap" id="todoDailyCap">今日 0/10</small></span>
           <input id="aiQuickTodoInput" class="gs-todo-quick" placeholder="+ 添加待办回车…" autocomplete="off" />
         </div>
         <div class="ai-todo-scroll" id="todoList"></div>
@@ -1432,7 +1434,7 @@
         <button class="search-tab" data-stab="games">游戏 <span class="stab-cnt" id="stabCntGames"></span></button>
         <button class="search-tab" data-stab="web">影音视频 <span class="stab-cnt" id="stabCntWeb"></span></button>
         <button class="search-tab" data-stab="history">历史 <span class="stab-cnt" id="stabCntHistory"></span></button>
-        <button class="search-tab" data-stab="apps">应用与系统</button>
+        <button class="search-tab" data-stab="apps">应用与系统 <span class="stab-cnt" id="stabCntApps"></span></button>
       </div>
       <div class="search-history-toolbar hidden" id="searchHistoryToolbar">
         <div class="history-filter-row" id="historyFilterRow">

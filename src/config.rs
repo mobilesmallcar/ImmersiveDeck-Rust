@@ -446,7 +446,7 @@ impl Default for AiCopilotSettings {
             api_base_url: "https://opencode.ai/zen/go/v1".to_string(),
             model: "deepseek-v4.1-flash".to_string(),
             tts_enabled: true,
-            voice_hotkey: "Alt+V".to_string(),
+            voice_hotkey: "Alt+S".to_string(),
             tts_voice: default_tts_voice(),
             tts_provider: default_tts_provider(),
             tts_model: String::new(),
@@ -662,6 +662,12 @@ pub struct AppSettings {
     pub orb_offset_x: i32,
     #[serde(default = "default_orb_offset_y")]
     pub orb_offset_y: i32,
+    #[serde(default)]
+    pub clipboard_pinned: bool,
+    #[serde(default)]
+    pub clipboard_pos_x: Option<i32>,
+    #[serde(default)]
+    pub clipboard_pos_y: Option<i32>,
     #[serde(default = "default_voice_style")]
     pub voice_style: String, // "prism" | "orb" | "minimal" | "hacker"
     #[serde(default = "default_voice_accent")]
@@ -692,6 +698,8 @@ pub struct AppSettings {
     pub lock_pin_hash: Option<String>,
     #[serde(default)]
     pub vpn_gaming_auto_direct: bool,
+    #[serde(default)]
+    pub browser_incognito_mode: bool,
     pub video_folders: Vec<String>,
 }
 
@@ -863,6 +871,8 @@ pub struct AppConfig {
     pub last_open_webs: Vec<RecentEntry>,
     #[serde(default)]
     pub todos: Vec<TodoItem>,
+    #[serde(default)]
+    pub todos_last_refresh_day: String,
     #[serde(default = "default_script_tools")]
     pub script_tools: Vec<ScriptTool>,
     #[serde(default = "default_display_styles")]
@@ -1004,6 +1014,9 @@ pub fn default_config() -> AppConfig {
             voice_offset_y: 0,
             orb_offset_x: default_orb_offset_x(),
             orb_offset_y: default_orb_offset_y(),
+            clipboard_pinned: false,
+            clipboard_pos_x: None,
+            clipboard_pos_y: None,
             voice_style: default_voice_style(),
             voice_accent: default_voice_accent(),
             voice_scale_pct: default_voice_scale_pct(),
@@ -1019,6 +1032,7 @@ pub fn default_config() -> AppConfig {
             lock_wallpaper_kind: String::new(),
             lock_pin_hash: None,
             vpn_gaming_auto_direct: false,
+            browser_incognito_mode: false,
             video_folders: default_video_folders(),
         },
         categories: vec![
@@ -1141,10 +1155,63 @@ pub fn default_config() -> AppConfig {
         recent_visits: Vec::new(),
         last_open_webs: Vec::new(),
         todos: Vec::new(),
+        todos_last_refresh_day: String::new(),
         script_tools: default_script_tools(),
         display_styles: default_display_styles(),
         peripheral_drivers: default_peripheral_drivers(),
     }
+}
+
+pub const MAX_DAILY_TODOS: usize = 10;
+
+/// Returns current local date key `"YYYY-MM-DD"` via Win32 `GetLocalTime` (accurate to local midnight).
+pub fn local_date_key_now() -> String {
+    unsafe {
+        let st = windows::Win32::System::SystemInformation::GetLocalTime();
+        format!("{:04}-{:02}-{:02}", st.wYear, st.wMonth, st.wDay)
+    }
+}
+
+/// Caps `todos` to at most `cap` items (10), evicting oldest completed (`done == true`) items first,
+/// then oldest pending items if still over cap. Returns the evicted items for smooth UI dissolve animation.
+pub fn prune_todos_to_cap(todos: &mut Vec<TodoItem>, cap: usize) -> Vec<TodoItem> {
+    if todos.len() <= cap {
+        return Vec::new();
+    }
+    let mut evicted = Vec::new();
+    while todos.len() > cap {
+        // Evict oldest completed item first (closest to the tail)
+        if let Some(pos) = todos.iter().rposition(|t| t.done) {
+            evicted.push(todos.remove(pos));
+        } else if let Some(last) = todos.pop() {
+            evicted.push(last);
+        } else {
+            break;
+        }
+    }
+    evicted
+}
+
+/// Performs daily todo refresh on local calendar day rollover and enforces the 10-item cap.
+/// - First migration (`todos_last_refresh_day` empty): stamps today's date and trims overflow to 10.
+/// - New calendar day (`todos_last_refresh_day != today_key`): clears previous day's todos cleanly.
+/// Returns `(changed, evicted_items)`.
+pub fn refresh_todos_for_day(cfg: &mut AppConfig, today_key: &str) -> (bool, Vec<TodoItem>) {
+    if today_key.is_empty() {
+        return (false, Vec::new());
+    }
+    if cfg.todos_last_refresh_day.is_empty() {
+        cfg.todos_last_refresh_day = today_key.to_string();
+        let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+        return (true, evicted);
+    }
+    if cfg.todos_last_refresh_day != today_key {
+        cfg.todos_last_refresh_day = today_key.to_string();
+        let evicted = std::mem::take(&mut cfg.todos);
+        return (true, evicted);
+    }
+    let evicted = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+    (!evicted.is_empty(), evicted)
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -1459,5 +1526,34 @@ mod tests {
         assert_eq!(h.len(), 64);
         assert!(verify_lock_pin("2026", &h));
         assert!(!verify_lock_pin("2025", &h));
+    }
+
+    #[test]
+    fn daily_todo_refresh_and_ten_item_cap_evicts_done_first() {
+        let mut cfg = default_config();
+        cfg.todos_last_refresh_day = "2026-12-22".into();
+        for i in 0..12 {
+            cfg.todos.push(TodoItem {
+                id: format!("t-{}", i),
+                text: format!("Task {}", i),
+                done: i >= 8, // 4 oldest are done
+                created_at: 1000 + i as u64,
+            });
+        }
+        let (changed, evicted) = refresh_todos_for_day(&mut cfg, "2026-12-22");
+        assert!(changed);
+        assert_eq!(cfg.todos.len(), MAX_DAILY_TODOS);
+        assert_eq!(evicted.len(), 2);
+        // Oldest done items (t-11, t-10) evicted first, all pending items preserved
+        assert_eq!(evicted[0].id, "t-11");
+        assert_eq!(evicted[1].id, "t-10");
+        assert!(cfg.todos.iter().filter(|t| !t.done).count() == 8);
+
+        // Next calendar day clears all previous-day items
+        let (rolled, rolled_evicted) = refresh_todos_for_day(&mut cfg, "2026-12-23");
+        assert!(rolled);
+        assert_eq!(cfg.todos_last_refresh_day, "2026-12-23");
+        assert!(cfg.todos.is_empty());
+        assert_eq!(rolled_evicted.len(), 10);
     }
 }

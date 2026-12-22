@@ -1181,11 +1181,27 @@ pub fn try_fast_local_intent_with_context(
 
     // 0.0692 Instant Video-Site Switch with Auto Pause Other Audio ("我累了，我要去抖音看看视频" / "去B站看视频" / "去看油管")
     if let Some((site_url, item_id, site_cn, is_tired)) = extract_video_watch_intent(clean) {
-        let speech = if is_tired {
+        let low_v = clean.to_ascii_lowercase();
+        let wants_incog = clean.contains("无痕")
+            || clean.contains("隐私")
+            || clean.contains("隐身")
+            || low_v.contains("incognito")
+            || low_v.contains("inprivate");
+        let speech = if wants_incog {
+            format!("好嘞，已先暂停其他声音，用无痕浏览器为你打开{}（不留痕）~", site_cn)
+        } else if is_tired {
             format!("辛苦啦，已经先帮你暂停其他音乐，这就打开{}放松看会儿视频~", site_cn)
         } else {
             format!("好嘞，已先暂停其他声音，为你沉浸打开{}！", site_cn)
         };
+        let mut step_args = json!({
+            "url": site_url,
+            "item_id": item_id,
+            "pause_other_audio": true,
+        });
+        if wants_incog {
+            step_args["incognito"] = json!(true);
+        }
         return Some(AiPlanResponse {
             reply_speech: speech,
             can_handle_locally: true,
@@ -1193,12 +1209,12 @@ pub fn try_fast_local_intent_with_context(
             corrected_input: None,
             plan_steps: vec![AiPlanStep {
                 tool: "open_web".into(),
-                args: json!({
-                    "url": site_url,
-                    "item_id": item_id,
-                    "pause_other_audio": true,
-                }),
-                label: format!("暂停其他声音并打开{}", site_cn),
+                args: step_args,
+                label: if wants_incog {
+                    format!("无痕打开{}", site_cn)
+                } else {
+                    format!("暂停其他声音并打开{}", site_cn)
+                },
                 kind: "builtin".into(),
             }],
             antigravity_prompt: None,
@@ -1824,6 +1840,96 @@ pub fn try_fast_local_intent_with_context(
     }
     if clean.contains("全部模式") || clean.contains("恢复全部") {
         return mk("已经切回全部模式啦。".into(), "switch_mode", json!({ "mode": "all" }), "切换全部模式");
+    }
+
+    // 5.2 Instant Incognito / Private Browser Toggle & Launch ("开启无痕模式" / "关闭无痕" / "打开无痕浏览器" / "用无痕打开B站")
+    let mentions_incog = clean.contains("无痕")
+        || clean.contains("隐私浏览")
+        || clean.contains("隐私模式")
+        || clean.contains("隐身浏览")
+        || clean.contains("隐身模式")
+        || lower.contains("incognito")
+        || lower.contains("inprivate");
+    if mentions_incog {
+        let wants_off = clean.contains("关") || clean.contains("退") || clean.contains("取消") || clean.contains("恢复正常");
+        if wants_off {
+            return mk(
+                "好嘞，已经为你关闭无痕浏览模式，恢复正常浏览。".into(),
+                "toggle_incognito_browser",
+                json!({ "enabled": false }),
+                "关闭无痕浏览模式",
+            );
+        }
+        // Check if user wants to open a specific site or search in incognito right away
+        if lower.contains("b站") || clean.contains("哔哩哔哩") {
+            return mk(
+                "好嘞，已为你用无痕浏览器打开B站，不留记录~".into(),
+                "open_web",
+                json!({ "url": "https://www.bilibili.com/", "item_id": "web-bilibili", "incognito": true }),
+                "无痕打开哔哩哔哩",
+            );
+        }
+        if clean.contains("抖音") {
+            return mk(
+                "好嘞，已为你用无痕浏览器打开抖音~".into(),
+                "open_web",
+                json!({ "url": "https://www.douyin.com/", "item_id": "web-douyin", "incognito": true }),
+                "无痕打开抖音",
+            );
+        }
+        if clean.contains("淘宝") {
+            return mk(
+                "好嘞，已为你用无痕浏览器打开淘宝~".into(),
+                "open_web",
+                json!({ "url": "https://www.taobao.com/", "item_id": "builtin-browser", "incognito": true }),
+                "无痕打开淘宝",
+            );
+        }
+        if clean.contains("百度") {
+            return mk(
+                "好嘞，无痕百度已经拉开~".into(),
+                "open_web",
+                json!({ "url": "https://www.baidu.com/", "item_id": "builtin-browser", "incognito": true }),
+                "无痕打开百度",
+            );
+        }
+        if clean.contains("谷歌") || lower.contains("google") {
+            return mk(
+                "好嘞，无痕 Google 已经拉开~".into(),
+                "open_web",
+                json!({ "url": "https://www.google.com/", "item_id": "builtin-browser", "incognito": true }),
+                "无痕打开 Google",
+            );
+        }
+        // Match any deck web card in incognito
+        for it in &cfg.items {
+            if !it.hidden && it.kind == crate::config::ItemKind::Web && it.title.chars().count() >= 2 && clean.contains(&it.title) {
+                return mk(
+                    format!("好嘞，已用无痕浏览器打开{}~", it.title),
+                    "open_web",
+                    json!({ "url": it.target, "item_id": it.id, "incognito": true }),
+                    &format!("无痕打开{}", it.title),
+                );
+            }
+        }
+        // "打开无痕浏览器" / "开一个无痕窗口" -> launch incognito browser directly
+        let wants_launch_window = clean.contains("浏览器") || clean.contains("窗口") || clean.contains("页面");
+        let wants_mode_only = clean.contains("模式") || clean.contains("设置") || clean.contains("开关");
+        if wants_launch_window && !wants_mode_only {
+            return mk(
+                "🕶 无痕浏览器已经为你打开啦，不留历史与 Cookie，关窗即销毁~".into(),
+                "open_web",
+                json!({ "url": "https://www.bing.com/", "item_id": "builtin-browser", "incognito": true }),
+                "打开无痕浏览器",
+            );
+        }
+        // Default ("开启无痕模式" / "进入无痕浏览"): enable global incognito mode!
+        return mk(
+            "🕶 全局无痕浏览模式已开启！接下来你和赛博斯打开的所有网页都会自动无痕，不留任何历史与 Cookie。".into(),
+            "toggle_incognito_browser",
+            json!({ "enabled": true }),
+            "开启无痕浏览模式",
+        );
     }
 
     // 5.5 Instant Browsing History Lookup & Video Episode Resume ("打开历史记录" / "找一下刚才看的仙逆" / "刚才看的腾讯视频")
@@ -5879,7 +5985,8 @@ pub fn build_copilot_messages(
 pub fn copilot_builtin_tools_spec() -> &'static str {
     r#"可用内置工具列表：
 1. switch_mode: args={"mode": "all"|"cinema"|"gaming"|"work"} —— 切换场景模式并自动隐藏无关窗口
-2. open_web: args={"url": "https://...", "item_id": "可选已有卡片id或builtin-browser"} —— 无边框打开网页或搜索（搜词用 https://www.bing.com/search?q=...）
+2. open_web: args={"url": "https://...", "item_id": "可选已有卡片id或builtin-browser", "incognito": true|false} —— 无边框打开网页或搜索（搜词用 https://www.bing.com/search?q=...；支持单次无痕 incognito=true，若用户已开全局无痕会自动继承）
+2.5. toggle_incognito_browser: args={"enabled": true|false} —— 开启或关闭全局无痕浏览模式（开启后主舱与赛博斯打开的所有网页均自动进入内存无痕模式，不留历史与 Cookie）
 3. launch_app: args={"item_id": "卡片id"} —— 启动已有软件/游戏/终端
 4. media_control: args={"action": "play_pause"|"next"|"prev"|"mute"|"vol_up"|"vol_down"} —— 控制 QQ音乐/系统音频
 5. open_system: args={"action": "explorer"|"settings"|"display"|"sound"|"bluetooth"|"network"|"apps"|"storage"|"taskmgr"|"diskmgmt"|"control"|"powershell"|"cmd"|"lock"} —— 打开系统入口
@@ -6035,7 +6142,7 @@ pub fn request_ai_plan(
 - 说话简短干脆、极有画面感与情绪价值（1~2 句最佳）；**严禁播音腔或死板客服腔**！必须严格代入当前语音包的角色灵魂，多用活人口语语气词（如元气搭子风用「哎呀/嘿嘿/好嘞/嘛/呀」、古风女王用「御弟哥哥/莫急/妾身/且听/……」、孙悟空用「哈哈！/俺老孙/嘿嘿/小菜一碟！」），用逗号与省略号制造自然呼吸停顿！**平时日常闲聊/音乐/控制操作时，严禁擅自扯出「炮塔」「反重力」「CLI 会话」等编程术语**；只有当用户明确追问反重力任务或炮塔战况时，才结合下方实时炮塔清单精准播报！
 
 执行规则：
-- 用户在说话时已经能在屏幕上实时看到自己转写出的文字，因此对于**低风险、日常高频快捷操作**（如 `open_nexus`、`query_turrets`、`fire_turret`、`switch_voice_pack`、`update_preferences`、`set_alarm`、`dismiss_alarm`、`toggle_always_listen`、`toggle_cyberus_orb`、`nudge_overlay`、`toggle_top_hud`、`switch_audio_device`、`play_song`、`switch_mode`、`open_web`、`launch_app`、`media_control`、`open_system`(除 `lock` 外)、`desktop_control`、`manage_todo`、`search_videos`、`restore_web_history`、`search_web_history`、`display_control`），以及用户明确点名要求**「让反重力 / 续跑反重力 / 对几号炮塔开火 / 用 CLI 跑」**的指令，请直接设 `"auto_execute": true`！
+- 用户在说话时已经能在屏幕上实时看到自己转写出的文字，因此对于**低风险、日常高频快捷操作**（如 `open_nexus`、`query_turrets`、`fire_turret`、`switch_voice_pack`、`update_preferences`、`set_alarm`、`dismiss_alarm`、`toggle_always_listen`、`toggle_cyberus_orb`、`nudge_overlay`、`toggle_top_hud`、`toggle_incognito_browser`、`switch_audio_device`、`play_song`、`switch_mode`、`open_web`、`launch_app`、`media_control`、`open_system`(除 `lock` 外)、`desktop_control`、`manage_todo`、`search_videos`、`restore_web_history`、`search_web_history`、`display_control`），以及用户明确点名要求**「让反重力 / 续跑反重力 / 对几号炮塔开火 / 用 CLI 跑」**的指令，请直接设 `"auto_execute": true`！
 - 只有遇到**高影响或破坏性操作**（如 `run_script_tool` 运行脚本、`open_system(lock)` 锁屏、`update_whitelist` 修改白名单），首次规划时才设 `"auto_execute": false` 并简短征求确认；若用户在本句话里已明确说「确认执行 / 确定 / 直接执行 / 帮我搞定」，同样设 `"auto_execute": true` 立即执行。
 - 执行规则补充（媒体与音频冲突智能法则）：
   1. 仔细查看下方【当前运行中窗口与系统发声状态】里的 QQ 音乐播放状态与活跃发声进程；
@@ -8629,10 +8736,112 @@ pub fn fetch_window_whispers_batch(
     Ok(parse_window_whispers_json(content))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpotlightAiMatch {
+    pub id: String,
+    pub reason: String,
+}
+
+pub fn parse_spotlight_ai_matches(raw: &str) -> Vec<SpotlightAiMatch> {
+    let trimmed = raw.trim();
+    let candidate = if let (Some(s), Some(e)) = (trimmed.find('['), trimmed.rfind(']')) {
+        if s < e { &trimmed[s..=e] } else { trimmed }
+    } else {
+        trimmed
+    };
+    let Ok(val) = serde_json::from_str::<Value>(candidate) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in arr {
+        let id = item
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if id.is_empty() || !seen.insert(id.clone()) {
+            continue;
+        }
+        let reason = item
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("DeepSeek 智能匹配")
+            .trim()
+            .chars()
+            .take(24)
+            .collect::<String>();
+        out.push(SpotlightAiMatch { id, reason });
+        if out.len() >= 4 {
+            break;
+        }
+    }
+    out
+}
+
+/// Uses DeepSeek API for ultra-fast fuzzy/typo/semantic Spotlight search across the user's installed
+/// apps, games, websites, peripheral drivers, and system tools (e.g. "stean" -> Steam, "画3d" -> Blender).
+pub fn fetch_spotlight_ai_matches(
+    api_base_url: &str,
+    api_key: &str,
+    model: &str,
+    query: &str,
+    candidates: &[(String, String, String)],
+) -> Result<Vec<SpotlightAiMatch>, String> {
+    if api_key.trim().is_empty() || query.trim().is_empty() || candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let endpoint = format!("{}/chat/completions", api_base_url.trim_end_matches('/'));
+    let compact: Vec<Value> = candidates
+        .iter()
+        .take(120)
+        .map(|(id, name, kind)| json!({ "id": id, "n": name, "k": kind }))
+        .collect();
+    let sys_prompt = r#"你是 Windows 桌面启动器（Spotlight）的智能模糊搜索器。
+用户输入的可能是：拼写错误（如 stean→Steam、chorme→Chrome、wecaht→微信、toesk→ToDesk）、拼音缩写（如 wwqy→无畏契约、wx→微信）、功能描述（如 画3d→Blender、改鼠标→鼠标驱动、开梯子→Clash Verge、听歌→QQ音乐、聊天的→微信/QQ）。
+请从候选列表中挑出最匹配的 1~4 项（完全不相关则返回空数组 []）。
+严格只输出 JSON 数组，不要多余文字：
+[{"id":"原样返回候选id","reason":"6~12字极简匹配原因"}]"#;
+    let user_prompt = format!(
+        "搜索词：{}\n候选列表：{}",
+        query.trim(),
+        serde_json::to_string(&compact).unwrap_or_else(|_| "[]".into())
+    );
+    let req_payload = json!({
+        "model": model,
+        "temperature": 0.1,
+        "messages": [
+            { "role": "system", "content": sys_prompt },
+            { "role": "user", "content": user_prompt }
+        ]
+    });
+    let body_str = serde_json::to_string(&req_payload).map_err(|e| e.to_string())?;
+    let resp_text = winhttp_post_json(&endpoint, api_key, &body_str)?;
+    let resp_json: Value = serde_json::from_str(&resp_text).map_err(|e| e.to_string())?;
+    let content = resp_json
+        .pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    Ok(parse_spotlight_ai_matches(content))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::default_config;
+
+    #[test]
+    fn parses_spotlight_ai_matches_from_fenced_json() {
+        let raw = "```json\n[{\"id\":\"app:Steam\",\"reason\":\"拼写纠错 stean → Steam\"},{\"id\":\"app:Steam\",\"reason\":\"dup\"}]\n```";
+        let hits = parse_spotlight_ai_matches(raw);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, "app:Steam");
+        assert!(hits[0].reason.contains("Steam"));
+    }
 
     #[test]
     fn parses_fenced_json_ai_plan_and_tags_step_kinds() {
@@ -9395,6 +9604,21 @@ mod tests {
             try_fast_local_intent_with_context("打开B站", &[], &cfg, true).unwrap().plan_steps[0].tool,
             "open_web"
         );
+        let incog_on = try_fast_local_intent_with_context("开启无痕模式", &[], &cfg, false).expect("incog on");
+        assert_eq!(incog_on.plan_steps[0].tool, "toggle_incognito_browser");
+        assert_eq!(incog_on.plan_steps[0].args["enabled"], true);
+
+        let incog_off = try_fast_local_intent_with_context("关闭无痕浏览", &[], &cfg, false).expect("incog off");
+        assert_eq!(incog_off.plan_steps[0].tool, "toggle_incognito_browser");
+        assert_eq!(incog_off.plan_steps[0].args["enabled"], false);
+
+        let incog_open = try_fast_local_intent_with_context("帮我打开无痕浏览器", &[], &cfg, false).expect("incog open");
+        assert_eq!(incog_open.plan_steps[0].tool, "open_web");
+        assert_eq!(incog_open.plan_steps[0].args["incognito"], true);
+
+        let incog_bili = try_fast_local_intent_with_context("用无痕打开B站", &[], &cfg, false).expect("incog bili");
+        assert_eq!(incog_bili.plan_steps[0].tool, "open_web");
+        assert_eq!(incog_bili.plan_steps[0].args["incognito"], true);
         assert_eq!(
             try_fast_local_intent_with_context("打开历史记录", &[], &cfg, true).unwrap().plan_steps[0].tool,
             "search_web_history"

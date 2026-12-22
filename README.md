@@ -107,9 +107,10 @@
 
 ### 1. 🎬 Wallpaper Engine 创意工坊无缝接管 & 多桌面 4K 60FPS 动态壁纸引擎 (`Alt+1/2/3` / `Alt+L`)
 - **Steam `Wallpaper Engine` 创意工坊原生直读**：自动扫描所有磁盘 Steam 库下的 `steamapps/workshop/content/431960`，自动解析 `project.json` 标题、壁纸类型（`Video` / `Web` / `Image` / `Scene`）与 `preview.gif` 动态缩略图——**甚至无需后台常驻 `wallpaper32/64.exe` 进程**即可由主舱原生接管播放视频/网页/高清壁纸；同时也支持任意本地 `4K/8K .mp4 / .webm / .mov / .png / .jpg / .webp` 一键导入，或将 **Nano Banana AI 生图** 一键直设为当前桌面壁纸。
-- **多桌面独立壁纸与零黑帧秒切 (`Alt+1` 日常 / `Alt+2` 游戏 / `Alt+3` 专注)**：内置本地 HTTP Range 流媒体服务与多视频预热池，每个桌面空间、每个场景模式、乃至 `Alt+L` 沉浸锁屏均可独立绑定不同动态视频壁纸，切换桌面 0ms 无黑屏闪烁。
-- **打游戏 / 全屏应用自动 0% GPU 硬暂停**：检测到全屏游戏或外部全屏窗口时，背景 4K 视频解码、WebView2 动画帧、WASAPI 音频频谱采样全部自动硬件级挂起（**0% CPU / 0% GPU 占用**），切回桌面瞬间无缝续播；顶栏支持一键静音/开启壁纸原声。
-- **自动游戏与软件库发现**：自动识别本机 Steam、WeGame 游戏库、常用软件、浏览器书签与本地高光录像馆。
+- **多桌面独立壁纸与零黑帧秒切 (`Alt+1` 日常 / `Alt+2` 游戏 / `Alt+3` 专注)**：内置本地 HTTP Range 流媒体服务与 `preload='auto'` 视频预热池，每个桌面空间、每个场景模式、乃至 `Alt+L` 沉浸锁屏均可独立绑定不同动态视频壁纸，切换桌面 0ms 无黑屏闪烁。
+- **多应用同屏共存 & 10ms 级事件驱动同步**：移除旧版窗口计数轮询，改由 `SetWinEventHook`（`WINEVENT_OUTOFCONTEXT`，零 DLL 注入）+ `Condvar` 前缘 0ms 瞬发与两段式异步刷新驱动顶栏与运行态同步；切换或打开应用不再误最小化其他窗口，拖动管理员权限窗口（如 WeGame）零闪屏。
+- **内置无边框 4K 浏览器 & 🕶 真·无痕浏览模式**：基于 WebView2 原生 `InPrivateMode`（内存独立会话，关窗即毁）与 Edge `--inprivate` 独立窗，支持在设置中心（`Tab`）一键开启全局无痕、`Win` 搜「无痕」秒开，以及赛博斯语音/文字全面接管（「开启无痕模式」「用无痕打开 B 站」），全程不写浏览足迹、Cookie 与缓存。
+- **自动游戏与软件库发现**：自动识别本机 Steam、WeGame 游戏库、开始菜单/桌面已安装软件、浏览器书签与本地高光录像馆。
 
 ### 2. 🪟 纯自研反作弊安全 `Alt+Tab` 与 `Win+Tab` 空间切窗
 - **`deck-alttab.exe` 独立微桥接 (`~300 KB`, `<8 MB` RAM)**：主进程 `ImmersiveDeck.exe` 坚持**零 `WH_KEYBOARD_LL` 全局键盘钩子**（100% 兼容 Riot Vanguard / 腾讯 ACE 反作弊）；可选子进程 `deck-alttab.exe` 仅在非全屏游戏桌面下将 `Alt+Tab` / `Alt+Shift+Tab` 零闪烁桥接至主舱 3D 液态环形切窗器，进入全屏游戏瞬间自动透传给原生系统。
@@ -129,11 +130,15 @@
 - **极速文件台 (`Alt+E`)**：仿 macOS `Space` 空格键秒预览图片/视频/音频/PDF/代码、650ms 有界极速搜文件、公平配额磁盘空间雷达、安全移入系统回收站。
 - **14 种 4K 窗口分屏吸附 (`Alt+W`)**：左右半屏、70/30 主副屏、三列、80% 居中专注、四象限与画中画小窗，支持数字键 `1-9` / `0` 秒吸附。
 - **快捷控制中心 & 系统通知中心 & 手机局域网快传**：毫秒级硬件闭麦与 Windows 11 电源性能模式切换、蓝牙外设电量查看、游戏桌面自动免打扰通知收纳、手机扫码零压缩局域网双向传文件/剪贴板。
-- **原生截图与剪贴板历史 (`Alt+A` / `Win+V`)**：区域截图、箭头/马赛克/文字标注、屏幕置顶贴图、自动滚动拼接长截图，以及图文剪贴板历史一键回填。
+- **原生截图与液态玻璃剪贴板工作台 (`Alt+A` / `Alt+V` / `Win+V`)**：
+  - **`Alt+A` 原生截图**：区域截图、箭头/马赛克/文字标注、屏幕置顶贴图、自动滚动拼接长截图，选区外单击即刻复制关闭、拖拽即刻重选。
+  - **`Alt+V` / `Win+V` 液态玻璃剪贴板**：纯 Win32 原生 UTF-16 (`CF_UNICODETEXT`) 零乱码写入、支持自由拖拽与 `📌 固定` 悬停窗口、**多条内容拼接发送器**（支持紧连/空格/换行一键拼接回填）、内置网络热梗 / AI 圈 / 无畏契约短语库与本地表情包直发、`1-9` 数字键秒贴。
+- **⚡ Spotlight 双层智能模糊搜索 (`Win` / `Ctrl+K`)**：内置 0ms 本地拼写容错与首字母缩写（如 `stean → Steam`、`chorme → Chrome`）+ **DeepSeek 语义联想兜底**（如搜「画3d」直出 Blender、搜「改鼠标」出迈从 WebHID 驱动），支持正在运行应用置顶固定与两排收起/展开。
 
 ### 6. 🎙️ 赛博斯离线语音助手 & ✨ AI 工坊 / Org Studio / Creator Studio
-- **赛博斯 (`Alt+V` 或语音呼唤)**：基于本地 `sherpa-onnx` SenseVoice 离线语音识别 + `pypinyin` 动态同音/模糊音唤醒引擎，即使断网或不填任何 API Key 也能语音切桌面、调亮度、放音乐、定闹钟；填入兼容 LLM API Key 后解锁多步智能规划。
-- **AI 工坊 (Google Gemini Studio)**：原生支持 Gemini 语言多模态创作、Nano Banana 生图/连续修图与一键设壁纸、Gemini 3.8 TTS 多风格无损 WAV 配音。
+- **赛博斯 (`Alt+S` 或语音呼唤)**：基于本地 `sherpa-onnx` SenseVoice 离线语音识别 + `pypinyin` 动态同音/模糊音唤醒引擎，即使断网或不填任何 API Key 也能语音切桌面、调亮度、放音乐、定闹钟、开关无痕浏览器；填入兼容 LLM API Key 后解锁多步智能规划。
+- **AI 工坊 (Google Gemini Studio)**：原生支持 Gemini 语言多模态创作、Nano Banana 生图/连续修图与一键设壁纸、Gemini 3.8 TTS 多风格无损 WAV 配音，以及 Edge 暗黑独立窗直连 Gemini Ultra 网页版。
+- **每日 10 条精选待办清单**：自动按日刷新并保留最新 10 条，超出时优先对已完成项执行平滑动效消除。
 - **Org Studio & Creator Studio 可视化工作台**：零第三方依赖的多业务组织架构、部门上下游交接标准、员工职责活边界与 Prompt 维护系统，以及 5 部门短视频/图文流水线与红灯故障定位看板。
 
 ---
@@ -143,13 +148,13 @@
 ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐进式满血解锁」** 架构——不装任何环境就能直接跑核心桌面，想玩 100% 满血形态也只需 2 分钟按表解锁：
 
 ### 阶段一：🟢 零安装 · 双击即用（什么都不用装，直接拥有 85%+ 核心能力）
-只要是 **Windows 10 / 11 (x64)**（Win11 系统自带 Edge WebView2），从 **[GitHub Releases](https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest)** 下载 **`ImmersiveDeck-v1.0.0-Windows-x64.zip`（2.55 MB）** 解压后直接双击 `ImmersiveDeck.exe`，**无需安装 Python、无需填任何 API Key**，以下功能 **100% 立即可用**：
+只要是 **Windows 10 / 11 (x64)**（Win11 系统自带 Edge WebView2），从 **[GitHub Releases](https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest)** 下载 **`ImmersiveDeck-v1.1.0-Windows-x64.zip`（~2.6 MB）** 解压后直接双击 `ImmersiveDeck.exe`，**无需安装 Python、无需填任何 API Key**，以下功能 **100% 立即可用**：
 - ✅ **4K 60FPS 动态视频 / 图片壁纸引擎 + Steam `Wallpaper Engine` 本地创意工坊壁纸库自动扫描直读** + `Alt+L` 动态壁纸锁屏
-- ✅ **`Alt+1/2/3` 多桌面独立壁纸与场景隔离** + Steam / WeGame 游戏库、软件、浏览器书签自动识别 + 内置无边框 4K 网页剧场
+- ✅ **`Alt+1/2/3` 多桌面独立壁纸与场景隔离** + Steam / WeGame 游戏库、本机已安装应用、浏览器书签自动识别 + 内置无边框 4K 网页剧场与 **🕶 真·无痕浏览器**
 - ✅ **反作弊安全 `Alt+Tab` / `Win+Tab` 空间全景切窗**（`runtime/deck-alttab.exe` 已内置，全屏游戏自动零延迟退让）
 - ✅ **显示器 DDC/CI 硬件级调光 & 双模高刷秒切**（`4K 160Hz ⇄ 1080P 320Hz`、硬件亮度/对比度/RGB、视觉风格预设）
-- ✅ **`Alt+G` 系统监控、进程树、WASAPI 分应用音量混音器、开机自启管理、端口查杀、WebHID 键鼠网页驱动识别**
-- ✅ **`Alt+E` 极速文件台（`Space` 空格秒预览 + 磁盘空间雷达）** + **`Alt+W` 14 种 4K 分屏吸附** + **`Alt+A` 原生区域标注/贴图/滚动长截图** + **`Win+V` 图文剪贴板历史** + **快捷控制中心 / 通知中心 / 手机扫码局域网双向快传** + **60fps WASAPI 实时音频频谱律动**
+- ✅ **`Alt+G` 系统监控、进程树、WASAPI 分应用音量混音器、开机自启管理、端口查杀、WebHID 键鼠网页驱动（Edge 暗黑独立窗）**
+- ✅ **`Alt+E` 极速文件台（`Space` 空格秒预览 + 磁盘空间雷达）** + **`Alt+W` 14 种 4K 分屏吸附** + **`Alt+A` 原生区域标注/贴图/滚动长截图** + **`Alt+V` / `Win+V` 液态玻璃剪贴板（可拖拽/固定/拼接/热梗表情包）** + **快捷控制中心 / 通知中心 / 手机扫码局域网双向快传** + **60fps WASAPI 实时音频频谱律动**
 
 ---
 
@@ -197,8 +202,8 @@ ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐
 | `Alt + E` | 极速文件台（`Space` 空格秒预览 · 秒搜 · 磁盘雷达） | ✅ 自动抑制 |
 | `Alt + W` | 14 种 4K 窗口分屏与画中画吸附面板 | ✅ 自动抑制 |
 | `Alt + A` | 原生区域截图 · 标注 · 屏幕置顶贴图 · 滚动长截图 | 按需呼出 |
-| `Win + V` | 剪贴板历史工作台（图文置顶 · 一键粘贴回填） | 按需呼出 |
-| `Alt + V` / 喊「赛博斯」 | 呼出赛博斯悬浮声波语音助手（支持任意中文改名同音唤醒） | 游戏内自动静音休眠 |
+| `Alt + V` / `Win + V` | 液态玻璃剪贴板工作台（UTF-16 零乱码 · 可拖拽固定 · 拼接发送 · 热梗与表情包） | 按需呼出 |
+| `Alt + S` / 喊「赛博斯」 | 呼出赛博斯悬浮声波语音助手（支持任意中文改名同音唤醒与无痕浏览器控制） | 游戏内自动静音休眠 |
 | `Alt + L` | 纯净 4K 动态壁纸沉浸锁屏 | — |
 | `Tab` *(主舱内)* | 打开设置中心（显示器 DDC/CI、壁纸库、VPN、语音包与快捷键） | — |
 
@@ -231,6 +236,7 @@ ImmersiveDeck 不修改任何 Windows 系统文件或注册表系统组件，任
 
 ## 📚 深入文档
 
+- [更新日志 (CHANGELOG.md)](./CHANGELOG.md)
 - [架构设计详解 (ARCHITECTURE.md)](./ARCHITECTURE.md)
 - [开发与贡献指南 (CONTRIBUTING.md)](./CONTRIBUTING.md)
 - [安全与隐私规范 (SECURITY.md)](./SECURITY.md)
