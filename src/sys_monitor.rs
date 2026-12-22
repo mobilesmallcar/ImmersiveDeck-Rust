@@ -305,6 +305,8 @@ fn is_curated_tray_resident_stem(stem: &str) -> bool {
             | "qbittorrent"
             | "motrix"
             | "antigravity"
+            | "todesk"
+            | "sunloginclient"
     )
 }
 
@@ -800,10 +802,12 @@ pub fn build_process_groups_from_raw(
             .sort_by(|a, b| b.mem_mb.partial_cmp(&a.mem_mb).unwrap_or(std::cmp::Ordering::Equal));
         let is_sys = is_protected_system_stem(&fam_key) || is_system_exe_path(&acc.exe_path);
         let is_curated_tray = is_curated_tray_resident_stem(&fam_key);
+        // Restrict tray-resident badge strip to curated real desktop apps so headless background
+        // helpers (without real icons or wakeable GUIs) never pollute the top HUD bar.
         let is_tray_candidate = !acc.has_visible
             && !is_known_tray_noise_stem(&fam_key)
             && !is_sys
-            && (is_curated_tray || (acc.hidden_hwnd.is_some() && !acc.exe_path.is_empty()));
+            && is_curated_tray;
 
         let category = if acc.has_visible {
             "foreground"

@@ -7,6 +7,7 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
 use windows::core::{PCSTR, PCWSTR};
+use windows::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, FindNextFileW, WIN32_FIND_DATAW};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
@@ -139,13 +140,98 @@ pub fn parse_mihomo_controller_from_yaml(clash_yaml: &str, verge_yaml: &str) -> 
     })
 }
 
+/// Enumerates live Windows named pipes matching `\\.\pipe\verge-mihomo*` (or `mihomo*`),
+/// so Clash Verge switching between Sidecar mode (`verge-mihomo-sidecar-release-...`) and
+/// Service mode (`verge-mihomo-production-...`) is automatically healed with zero user action.
+fn scan_live_mihomo_pipes() -> Vec<String> {
+    let mut found = Vec::new();
+    for pattern in [r"\\.\pipe\verge-mihomo-*", r"\\.\pipe\*mihomo*"] {
+        let wide: Vec<u16> = pattern.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let mut data = WIN32_FIND_DATAW::default();
+            if let Ok(handle) = FindFirstFileW(PCWSTR(wide.as_ptr()), &mut data) {
+                if !handle.is_invalid() {
+                    loop {
+                        let len = data
+                            .cFileName
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(data.cFileName.len());
+                        let name = String::from_utf16_lossy(&data.cFileName[..len]);
+                        if !name.is_empty() && name != "." && name != ".." {
+                            let full = format!(r"\\.\pipe\{}", name);
+                            if !found.contains(&full) {
+                                found.push(full);
+                            }
+                        }
+                        if FindNextFileW(handle, &mut data).is_err() {
+                            break;
+                        }
+                    }
+                    let _ = FindClose(handle);
+                }
+            }
+        }
+        if !found.is_empty() {
+            break;
+        }
+    }
+    found
+}
+
+pub fn choose_live_mihomo_pipe(configured: &str, live_pipes: &[String]) -> Option<String> {
+    if live_pipes.is_empty() {
+        return None;
+    }
+    if !configured.is_empty() {
+        if let Some(exact) = live_pipes.iter().find(|p| p.eq_ignore_ascii_case(configured)) {
+            return Some(exact.clone());
+        }
+        let swap_prod = configured.replace("sidecar-release", "production");
+        if let Some(m) = live_pipes.iter().find(|p| p.eq_ignore_ascii_case(&swap_prod)) {
+            return Some(m.clone());
+        }
+        let swap_sidecar = configured.replace("production", "sidecar-release");
+        if let Some(m) = live_pipes.iter().find(|p| p.eq_ignore_ascii_case(&swap_sidecar)) {
+            return Some(m.clone());
+        }
+    }
+    // Prefer Clash Verge production/service pipe, then sidecar, then any mihomo pipe
+    live_pipes
+        .iter()
+        .find(|p| p.to_ascii_lowercase().contains("verge-mihomo-production"))
+        .or_else(|| live_pipes.iter().find(|p| p.to_ascii_lowercase().contains("verge-mihomo")))
+        .or_else(|| live_pipes.first())
+        .cloned()
+}
+
 pub fn discover_mihomo_config() -> Option<MihomoConfig> {
     let dir = clash_verge_config_dir()?;
     let clash_yaml = std::fs::read_to_string(dir.join("clash-verge.yaml"))
         .or_else(|_| std::fs::read_to_string(dir.join("config.yaml")))
         .unwrap_or_default();
     let verge_yaml = std::fs::read_to_string(dir.join("verge.yaml")).unwrap_or_default();
-    parse_mihomo_controller_from_yaml(&clash_yaml, &verge_yaml)
+    let mut cfg = parse_mihomo_controller_from_yaml(&clash_yaml, &verge_yaml);
+
+    if let Some(ref mut c) = cfg {
+        if let ControllerEndpoint::NamedPipe(ref pipe) = c.endpoint {
+            if !std::path::Path::new(pipe).exists() {
+                let live = scan_live_mihomo_pipes();
+                if let Some(best) = choose_live_mihomo_pipe(pipe, &live) {
+                    c.endpoint = ControllerEndpoint::NamedPipe(best);
+                }
+            }
+        }
+        return cfg;
+    }
+
+    // Fallback: Clash Verge is installed & Mihomo pipe is live even if yaml omitted external-controller-pipe
+    let live = scan_live_mihomo_pipes();
+    choose_live_mihomo_pipe("", &live).map(|best| MihomoConfig {
+        endpoint: ControllerEndpoint::NamedPipe(best),
+        secret: String::new(),
+        mixed_port: 7897,
+    })
 }
 
 fn percent_encode_path_segment(s: &str) -> String {
@@ -726,5 +812,18 @@ external-controller-pipe: \\.\pipe\verge-mihomo-sidecar-release-abc123
         let (st, body) = parse_http_response(raw_http).unwrap();
         assert_eq!(st, 200);
         assert_eq!(body, b"{\"a\":1}");
+    }
+
+    #[test]
+    fn chooses_live_production_pipe_when_yaml_lists_stale_sidecar_pipe() {
+        let configured = r"\\.\pipe\verge-mihomo-sidecar-release-b5f9c52bc27d";
+        let live = vec![
+            r"\\.\pipe\clash-verge-service".to_string(),
+            r"\\.\pipe\verge-mihomo-production-b5f9c52bc27d".to_string(),
+        ];
+        assert_eq!(
+            choose_live_mihomo_pipe(configured, &live).as_deref(),
+            Some(r"\\.\pipe\verge-mihomo-production-b5f9c52bc27d")
+        );
     }
 }

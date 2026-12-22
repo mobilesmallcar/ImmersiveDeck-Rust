@@ -112,7 +112,7 @@ use immersive_deck::window_mgr::{
     focus_external_window_with_backdrop, get_foreground_hwnd_raw,
     get_system_dpi_percent, handoff_focus_away_from, hide_overlay_window, install_desktop_subclass,
     is_alt_tab_any_key_held, is_alt_tab_tab_key_held, is_cursor_inside_window,
-    is_exact_window_foreground, is_fullscreen_game_active,
+    is_exact_window_foreground, is_fullscreen_game_active, is_left_mouse_button_down,
     is_monitor_fully_occluded_by_external_app, is_pinned_to_bottom, is_shift_key_held,
     is_win_search_suppressed, is_win_tab_any_key_held,
     is_win_tab_tab_key_held, is_window_alive, is_window_minimized,
@@ -121,7 +121,7 @@ use immersive_deck::window_mgr::{
     list_running_windows, make_tray_rgba_icon,
     measure_process_tree_memory_mb, minimize_disallowed_windows,
     minimize_other_normal_windows, minimize_window, persist_cyberus_orb_position_from_hwnd,
-    query_deck_system_status, raise_deck_above_lingering_windows, raw_monotonic_ms,
+    poll_top_edge_drag_snap, query_deck_system_status, raise_deck_above_lingering_windows, raw_monotonic_ms,
     reassert_overlay_topmost,
     refit_app_window_to_monitor_noactivate, resize_pin_window_centered, restore_and_focus_window,
     sample_corner_is_light_bg, sample_top_right_bg_adaptive_palette, send_media_key,
@@ -144,7 +144,7 @@ use immersive_deck::window_mgr::{
     spawn_single_instance_wakeup, suppress_win_search_ms, toggle_ime_chinese_english,
     toggle_or_focus_external_window_with_backdrop, trim_immersivedeck_process_tree_memory,
     try_acquire_single_instance, update_primary_raw_hotkey, RunningWindow, StageMemory,
-    StageTarget, WindowFocusOutcome,
+    StageTarget, TopEdgeDragState, WindowFocusOutcome,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -305,6 +305,7 @@ enum UserEvent {
     SysMonitorHotkey,
     FileHubHotkey,
     SnapHudHotkey,
+    SnapHudForWindow(isize),
     ScreenshotStudioIpc(String),
     PinWindowIpc(u64, String),
     LongShotHudIpc(String),
@@ -2001,9 +2002,11 @@ fn main() {
                     let _ = p_bg.send_event(UserEvent::AlarmTriggered(a));
                 }
 
-                // 2. Sample background luminance behind Cyberus Orb & re-assert topmost Z-order every 2s
-                //    so Borderless Fullscreen games NEVER push Cyberus Orb or Top-Right Task/Todo HUD behind them!
-                if tick % 2 == 0 {
+                let mouse_dragging = is_left_mouse_button_down();
+
+                // 2. Sample background luminance behind Cyberus Orb & re-assert topmost Z-order every 4s
+                //    SKIPPED whenever left mouse button is down so window dragging NEVER stutters on DWM!
+                if tick % 4 == 0 && !mouse_dragging {
                     let is_light = if orb_en_bg.load(Ordering::Relaxed) {
                         let corner = orb_corner_bg.read().ok().map(|g| g.clone()).unwrap_or_else(|| "bottom_right".into());
                         sample_corner_is_light_bg(&corner)
@@ -2045,13 +2048,13 @@ fn main() {
                     });
                 }
                 was_in_fs_game = in_fs_game;
-                if ht_bg.load(Ordering::Relaxed) && !in_fs_game {
+                if ht_bg.load(Ordering::Relaxed) && !in_fs_game && !mouse_dragging {
                     ensure_windows_taskbar_hidden_fast();
                 }
-                if dm_bg.load(Ordering::Relaxed) && !in_fs_game {
+                if dm_bg.load(Ordering::Relaxed) && !in_fs_game && !mouse_dragging {
                     ensure_desktop_backdrop_visible(HWND(home_raw_bg as *mut _));
                 }
-                if tick % 3 == 0 && !in_fs_game {
+                if tick % 3 == 0 && !in_fs_game && !mouse_dragging {
                     let _ = p_bg.send_event(UserEvent::PeriodicRefreshWindows);
                 }
                 // 5. Audio ducking watchdog: never let QQMusic / games stay stuck ducked if a TTS event was dropped!
@@ -2075,6 +2078,35 @@ fn main() {
                         let _ = prune_stale_caches(&ddir_p, false);
                     });
                 }
+            }
+        });
+    }
+
+    // Zero-hook Windows 11 Top-Edge Drag-to-Snap Watcher:
+    // Sleeps 200ms while idle (~0% CPU); polls at 55ms only while left mouse button is held down.
+    // Dragging any normal external window to the top 10px screen edge smoothly pops VisionOS Snap HUD!
+    {
+        let p_drag = proxy.clone();
+        let home_raw_drag = hwnd.0 as isize;
+        thread::spawn(move || {
+            let mut drag_state = TopEdgeDragState::default();
+            let started = Instant::now();
+            loop {
+                let down = is_left_mouse_button_down();
+                if !down {
+                    drag_state.reset();
+                    thread::sleep(Duration::from_millis(200));
+                    continue;
+                }
+                if !INTERSTELLAR_LOCKED_MIRROR.load(Ordering::Relaxed) && !is_fullscreen_game_active() {
+                    let now_ms = started.elapsed().as_millis() as u64;
+                    if let Some(target_hwnd) =
+                        poll_top_edge_drag_snap(HWND(home_raw_drag as *mut _), &mut drag_state, now_ms)
+                    {
+                        let _ = p_drag.send_event(UserEvent::SnapHudForWindow(target_hwnd));
+                    }
+                }
+                thread::sleep(Duration::from_millis(55));
             }
         });
     }
@@ -3669,6 +3701,34 @@ fn main() {
                     overview_open = false;
                     show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
                     eval_home(&home_wv, &json!({ "type": "toggle_file_hub" }));
+                }
+                UserEvent::SnapHudForWindow(target_hwnd) => {
+                    if interstellar_locked
+                        || (cfg.settings.suppress_hotkey_in_fullscreen_game && is_fullscreen_game_active())
+                        || last_snap_hk_at.elapsed() < Duration::from_millis(400)
+                    {
+                        return;
+                    }
+                    last_snap_hk_at = Instant::now();
+                    if target_hwnd != 0 {
+                        snap_target_hwnd = target_hwnd;
+                    }
+                    let target_title = if snap_target_hwnd != 0 {
+                        snapshot_cached_running_windows()
+                            .into_iter()
+                            .find(|w| w.hwnd == snap_target_hwnd)
+                            .map(|w| w.title)
+                            .unwrap_or_else(|| "当前拖拽窗口".into())
+                    } else {
+                        "请选择要分屏的窗口".into()
+                    };
+                    overview_open = false;
+                    show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
+                    eval_home(&home_wv, &json!({
+                        "type": "open_snap_hud",
+                        "hwnd": snap_target_hwnd,
+                        "title": target_title,
+                    }));
                 }
                 UserEvent::SnapHudHotkey => {
                     if interstellar_locked
@@ -5838,6 +5898,9 @@ fn main() {
                     }
                 }
                 UserEvent::OrbBgTick(is_light) => {
+                    if is_left_mouse_button_down() {
+                        return;
+                    }
                     let cur_mon = cursor_monitor_rect();
                     if cur_mon != last_monitor_rect {
                         last_monitor_rect = cur_mon;
@@ -5987,6 +6050,9 @@ fn main() {
                     }
                 }
                 UserEvent::PeriodicRefreshWindows => {
+                    if is_left_mouse_button_down() {
+                        return;
+                    }
                     let want_sc = side_cards_enabled_in_cfg(&cfg)
                         && !side_cards_in_game_hidden
                         && !interstellar_locked
@@ -5998,7 +6064,8 @@ fn main() {
                             browser_windows_payload(&browser_wins),
                         );
                         periodic_preview_tick = periodic_preview_tick.wrapping_add(1);
-                        if overview_open || periodic_preview_tick % 4 == 1 {
+                        // Only call PrintWindow when Overview or Side Cards actually need live thumbnails!
+                        if (overview_open || (side_cards_visible && want_sc)) && (overview_open || periodic_preview_tick % 6 == 1) {
                             spawn_overview_batch_previews(
                                 proxy.clone(),
                                 data_dir.clone(),

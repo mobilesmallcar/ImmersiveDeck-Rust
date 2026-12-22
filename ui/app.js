@@ -11191,7 +11191,22 @@ function openSnapHud(hwnd, title) {
   const sel = document.getElementById('snapWinSelect');
   if (sel) {
     const wins = Array.isArray(state.runningWindows) ? state.runningWindows : [];
-    const opts = wins.map(w => `<option value="${w.hwnd}" ${w.hwnd === state.snapTargetHwnd ? 'selected' : ''}>${escapeHtml(w.title)}</option>`);
+    const prettyProc = (p) => {
+      const low = String(p || '').replace(/\.exe$/i, '').toLowerCase();
+      const map = {
+        qqmusic: 'QQ音乐', cloudmusic: '网易云音乐', weixin: '微信', wechat: '微信',
+        chrome: 'Chrome', msedge: 'Edge', code: 'VS Code', antigravity: 'Antigravity',
+        wegame: 'WeGame', 'clash-verge': 'Clash Verge', explorer: '资源管理器',
+      };
+      return map[low] || String(p || '').replace(/\.exe$/i, '');
+    };
+    const fmtWin = (w) => {
+      const app = prettyProc(w.process_name);
+      const t = String(w.title || '').trim();
+      if (!app || t.toLowerCase().includes(app.toLowerCase())) return t || app;
+      return `[${app}] ${t}`;
+    };
+    const opts = wins.map(w => `<option value="${w.hwnd}" ${w.hwnd === state.snapTargetHwnd ? 'selected' : ''}>${escapeHtml(fmtWin(w))}</option>`);
     if (state.snapTargetHwnd && !wins.some(w => w.hwnd === state.snapTargetHwnd)) {
       opts.unshift(`<option value="${state.snapTargetHwnd}" selected>${escapeHtml(title || '当前活动窗口')}</option>`);
     }

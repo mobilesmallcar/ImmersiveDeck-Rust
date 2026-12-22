@@ -1818,6 +1818,130 @@ pub fn compute_snap_rect(left: i32, top: i32, w: i32, h: i32, layout: &str) -> O
 
 /// Smoothly snaps any native or built-in window to 13 rich layouts (halves, 7:3, thirds,
 /// quadrants, center-80% focus, bottom-right PiP, or maximized) on its monitor.
+pub fn is_left_mouse_button_down() -> bool {
+    unsafe { (GetAsyncKeyState(0x01) as u16 & 0x8000) != 0 }
+}
+
+/// Zero-hook Windows 11 Top-Edge Drag-to-Snap state machine.
+/// Triggers ONLY when a genuine external window is being dragged (position changes while size stays constant)
+/// and the cursor reaches the top 10px edge of the monitor and holds there for >= 180ms.
+#[derive(Debug, Default, Clone)]
+pub struct TopEdgeDragState {
+    pub tracking_hwnd: isize,
+    pub start_rect: (i32, i32, i32, i32), // (left, top, width, height)
+    pub confirmed_move: bool,
+    pub top_edge_since_ms: Option<u64>,
+    pub triggered_for_drag: bool,
+}
+
+impl TopEdgeDragState {
+    pub fn reset(&mut self) {
+        self.tracking_hwnd = 0;
+        self.start_rect = (0, 0, 0, 0);
+        self.confirmed_move = false;
+        self.top_edge_since_ms = None;
+        self.triggered_for_drag = false;
+    }
+
+    pub fn step(
+        &mut self,
+        lbutton_down: bool,
+        fg_hwnd: isize,
+        rect: (i32, i32, i32, i32),
+        cursor_y: i32,
+        mon_top: i32,
+        now_ms: u64,
+    ) -> Option<isize> {
+        if !lbutton_down || fg_hwnd == 0 {
+            self.reset();
+            return None;
+        }
+        if self.tracking_hwnd != fg_hwnd {
+            self.tracking_hwnd = fg_hwnd;
+            self.start_rect = rect;
+            self.confirmed_move = false;
+            self.top_edge_since_ms = None;
+            self.triggered_for_drag = false;
+            return None;
+        }
+        if self.triggered_for_drag {
+            return None;
+        }
+        let (sl, st, sw, sh) = self.start_rect;
+        let (l, t, w, h) = rect;
+        // True window move = position moved >= 16px while window dimensions didn't resize
+        let moved = (l - sl).abs() >= 16 || (t - st).abs() >= 16;
+        let same_size = (w - sw).abs() <= 4 && (h - sh).abs() <= 4;
+        if moved && same_size {
+            self.confirmed_move = true;
+        }
+        if !self.confirmed_move {
+            self.top_edge_since_ms = None;
+            return None;
+        }
+        if cursor_y <= mon_top + 10 {
+            let since = *self.top_edge_since_ms.get_or_insert(now_ms);
+            if now_ms.saturating_sub(since) >= 180 {
+                self.triggered_for_drag = true;
+                return Some(fg_hwnd);
+            }
+        } else {
+            self.top_edge_since_ms = None;
+        }
+        None
+    }
+}
+
+/// Polls one tick of zero-hook Top-Edge Drag-to-Snap detection (call ONLY from a background thread).
+pub fn poll_top_edge_drag_snap(
+    imdeck_hwnd: HWND,
+    state: &mut TopEdgeDragState,
+    now_ms: u64,
+) -> Option<isize> {
+    let down = is_left_mouse_button_down();
+    if !down {
+        state.reset();
+        return None;
+    }
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || fg == imdeck_hwnd || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
+            state.reset();
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            state.reset();
+            return None;
+        }
+        let mut rc = RECT::default();
+        if GetWindowRect(fg, &mut rc).is_err() {
+            return None;
+        }
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_err() {
+            return None;
+        }
+        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            return None;
+        }
+        let rect_tuple = (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
+        if let Some(target_hwnd) = state.step(true, fg.0 as isize, rect_tuple, pt.y, mi.rcMonitor.top, now_ms) {
+            // Cleanly end the native OS drag loop so Windows Aero maximize doesn't fight our Snap HUD
+            const WM_CANCELMODE_RAW: u32 = 0x001F;
+            let _ = PostMessageW(fg, WM_CANCELMODE_RAW, WPARAM(0), LPARAM(0));
+            return Some(target_hwnd);
+        }
+    }
+    None
+}
+
 pub fn snap_window_layout(hwnd_raw: isize, layout: &str) {
     let hwnd = HWND(hwnd_raw as *mut _);
     unsafe {
@@ -5768,5 +5892,26 @@ mod tests {
         assert!(at.any_held());
         assert!(at.on_raw_key(VK_LMENU_U16, true, false, false));
         assert!(!at.any_held());
+    }
+
+    #[test]
+    fn top_edge_drag_snap_triggers_only_on_genuine_window_move_held_at_top_edge() {
+        let mut st = TopEdgeDragState::default();
+        // Initial press: records baseline rect, never triggers
+        assert_eq!(st.step(true, 100, (200, 180, 900, 600), 190, 0, 1000), None);
+        // Moving cursor to top edge WITHOUT moving window (e.g. selecting text) must NOT trigger
+        assert_eq!(st.step(true, 100, (200, 180, 900, 600), 4, 0, 1300), None);
+        // Resizing window (width changes) must NOT trigger
+        assert_eq!(st.step(true, 100, (200, 10, 980, 600), 4, 0, 1600), None);
+        // Genuine move (>=16px, same size) touching top edge starts dwell timer
+        assert_eq!(st.step(true, 100, (240, 20, 900, 600), 5, 0, 2000), None);
+        assert_eq!(st.step(true, 100, (245, 16, 900, 600), 4, 0, 2100), None);
+        // Held >= 180ms at top edge -> fires once!
+        assert_eq!(st.step(true, 100, (248, 12, 900, 600), 3, 0, 2200), Some(100));
+        // Does not re-fire during the same drag
+        assert_eq!(st.step(true, 100, (248, 12, 900, 600), 3, 0, 2500), None);
+        // Release resets cleanly
+        assert_eq!(st.step(false, 100, (248, 12, 900, 600), 3, 0, 2600), None);
+        assert!(!st.confirmed_move);
     }
 }
