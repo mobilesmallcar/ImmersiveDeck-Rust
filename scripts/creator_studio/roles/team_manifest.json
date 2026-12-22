@@ -1,0 +1,42 @@
+{
+  "mode": "1-orchestrator-5-stations",
+  "description": "默认由总控单人串行完成以保持零运维成本；批量生产或需要红蓝对抗审核时，可按工位一键派发独立子 Agent。",
+  "roles": [
+    {
+      "stage": "01_intel",
+      "name": "爆款情报官",
+      "sop": "roles/01_intel.md",
+      "outputs": ["01_intel/intel.json", "01_intel/blueprint.json", "01_intel/report.html"]
+    },
+    {
+      "stage": "02_script",
+      "name": "爆款策划编剧",
+      "sop": "roles/02_script.md",
+      "outputs": ["02_script/script.json"]
+    },
+    {
+      "stage": "03_audio",
+      "name": "声音导演",
+      "sop": "roles/03_audio.md",
+      "outputs": ["03_audio/audio.json"]
+    },
+    {
+      "stage": "04_media",
+      "name": "视觉与剪辑师",
+      "sop": "roles/04_media.md",
+      "outputs": ["04_media/xhs_slides/", "04_media/jianying_drafts/", "04_media/final_nvenc.mp4"]
+    },
+    {
+      "stage": "05_ops",
+      "name": "增长运营官",
+      "sop": "roles/05_ops.md",
+      "outputs": ["05_ops/publish.json", "05_ops/metrics.json"]
+    },
+    {
+      "stage": "critic",
+      "name": "独立毒舌质检官（按需召唤）",
+      "sop": "roles/06_critic.md",
+      "outputs": ["critic_review.md"]
+    }
+  ]
+}

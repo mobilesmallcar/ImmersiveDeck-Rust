@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Side Cards</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      color: #f8fafc;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .sc-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      padding-right: 12px;
+      perspective: 920px;
+      opacity: 0.8;
+      transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sc-stage:hover,
+    body.switcher-active .sc-stage {
+      opacity: 1;
+    }
+    body.switcher-active .sc-card.pos-active {
+      transform: translate3d(-10px, 0px, 18px) rotateY(-8deg) scale(1.06);
+      border-color: rgba(94, 242, 255, 0.88);
+      box-shadow:
+        0 20px 46px rgba(0, 0, 0, 0.68),
+        0 0 22px rgba(56, 189, 248, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    }
+    body.switcher-active .sc-counter {
+      color: #7dd3fc;
+      font-weight: 600;
+    }
+
+    .sc-viewport {
+      position: relative;
+      width: 248px;
+      height: 368px;
+      transform-style: preserve-3d;
+    }
+
+    .sc-card {
+      position: absolute;
+      right: 0;
+      top: 50%;
+      width: 224px;
+      height: 112px;
+      margin-top: -56px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: linear-gradient(155deg, rgba(16, 20, 32, 0.84), rgba(10, 12, 20, 0.92));
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      cursor: pointer;
+      transform-origin: right center;
+      will-change: transform, opacity;
+      transition:
+        transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.28s ease,
+        border-color 0.22s ease,
+        box-shadow 0.24s ease;
+    }
+
+    .sc-card.pos-far-prev {
+      transform: translate3d(38px, -196px, -135px) rotateY(-28deg) rotateX(14deg) rotateZ(-5deg) scale(0.74);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .sc-card.pos-prev {
+      transform: translate3d(16px, -118px, -64px) rotateY(-21deg) rotateX(9deg) rotateZ(-3.2deg) scale(0.86);
+      opacity: 0.66;
+      z-index: 2;
+    }
+    .sc-card.pos-active {
+      transform: translate3d(0px, 0px, 0px) rotateY(-12deg) rotateX(0deg) rotateZ(0deg) scale(1);
+      opacity: 0.98;
+      z-index: 4;
+      border-color: rgba(248, 250, 252, 0.42);
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(125, 211, 252, 0.26),
+        inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+    .sc-card.pos-next {
+      transform: translate3d(16px, 118px, -64px) rotateY(-21deg) rotateX(-9deg) rotateZ(3.2deg) scale(0.86);
+      opacity: 0.66;
+      z-index: 2;
+    }
+    .sc-card.pos-far-next {
+      transform: translate3d(38px, 196px, -135px) rotateY(-28deg) rotateX(-14deg) rotateZ(5deg) scale(0.74);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sc-card.pos-prev:hover {
+      opacity: 0.94;
+      border-color: rgba(255, 255, 255, 0.34);
+      transform: translate3d(8px, -116px, -46px) rotateY(-17deg) rotateX(7deg) rotateZ(-2.2deg) scale(0.9);
+    }
+    .sc-card.pos-next:hover {
+      opacity: 0.94;
+      border-color: rgba(255, 255, 255, 0.34);
+      transform: translate3d(8px, 116px, -46px) rotateY(-17deg) rotateX(-7deg) rotateZ(2.2deg) scale(0.9);
+    }
+    .sc-card.pos-active:hover {
+      transform: translate3d(-5px, 0px, 12px) rotateY(-8deg) scale(1.03);
+      border-color: rgba(255, 255, 255, 0.62);
+    }
+
+    .sc-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.62;
+      transition: opacity 0.24s ease;
+      pointer-events: none;
+    }
+    .sc-card.pos-active .sc-bg {
+      opacity: 0.78;
+    }
+    .sc-veil {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(8, 11, 20, 0.16) 0%, rgba(8, 11, 20, 0.42) 48%, rgba(6, 8, 15, 0.88) 100%);
+      pointer-events: none;
+    }
+
+    .sc-live-dot {
+      position: absolute;
+      top: 9px;
+      left: 10px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.92);
+      z-index: 3;
+      pointer-events: none;
+    }
+    .sc-live-dot.hidden { display: none; }
+
+    .sc-info {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 9px;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .sc-ico {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      object-fit: contain;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px;
+    }
+    .sc-ico.hidden { display: none; }
+    .sc-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+      flex: 1;
+      min-width: 0;
+    }
+
+    .sc-counter {
+      margin-top: 4px;
+      margin-right: 12px;
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: rgba(241, 245, 249, 0.56);
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+    }
+    .sc-counter.hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="sc-stage" id="scStage">
+    <div class="sc-viewport" id="scViewport"></div>
+    <div class="sc-counter hidden" id="scCounter"></div>
+  </div>
+
+  <script>
+    const viewport = document.getElementById('scViewport');
+    const counterEl = document.getElementById('scCounter');
+    let mediaBase = '';
+    let mediaToken = '';
+    let cards = [];
+    let activeIdx = 0;
+    let wheelLockUntil = 0;
+    const nodePool = new Map();
+
+    function post(type, payload = {}) {
+      try {
+        window.ipc.postMessage(JSON.stringify({ type, ...payload }));
+      } catch (_) {}
+    }
+
+    function mediaUrl(absPath) {
+      if (!absPath) return '';
+      if (/^https?:\/\//i.test(absPath) || absPath.startsWith('data:')) return absPath;
+      if (!mediaBase) return '';
+      return `${mediaBase}/media?token=${encodeURIComponent(mediaToken)}&path=${encodeURIComponent(absPath)}`;
+    }
+
+    function createCardNode(c) {
+      const el = document.createElement('div');
+      el.className = 'sc-card pos-far-next';
+      el.dataset.key = c.key;
+      el.innerHTML = `
+        <img class="sc-bg" alt="" decoding="async" />
+        <div class="sc-veil"></div>
+        <span class="sc-live-dot"></span>
+        <div class="sc-info">
+          <img class="sc-ico" alt="" decoding="async" />
+          <div class="sc-title"></div>
+        </div>
+      `;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cur = cards.find((x) => x.key === el.dataset.key);
+        if (!cur) return;
+        const clickedIdx = cards.findIndex((x) => x.key === cur.key);
+        if (clickedIdx >= 0) {
+          activeIdx = clickedIdx;
+          layoutCards();
+        }
+        post('activate_side_card', {
+          kind: cur.kind,
+          hwnd: cur.hwnd || 0,
+          win_id: cur.win_id || 0,
+          item_id: cur.item_id || '',
+        });
+      });
+      return el;
+    }
+
+    function updateCardNode(el, c) {
+      const bg = el.querySelector('.sc-bg');
+      const ico = el.querySelector('.sc-ico');
+      const dot = el.querySelector('.sc-live-dot');
+      const title = el.querySelector('.sc-title');
+
+      const bgSrc = c.preview ? mediaUrl(c.preview) : c.cover ? mediaUrl(c.cover) : '';
+      if (bgSrc) {
+        if (bg.dataset.rawSrc !== bgSrc) {
+          bg.dataset.rawSrc = bgSrc;
+          bg.src = bgSrc;
+        }
+        bg.style.display = '';
+      } else {
+        bg.style.display = 'none';
+      }
+
+      const icoSrc = c.icon ? mediaUrl(c.icon) : '';
+      if (icoSrc) {
+        if (ico.dataset.rawSrc !== icoSrc) {
+          ico.dataset.rawSrc = icoSrc;
+          ico.src = icoSrc;
+        }
+        ico.classList.remove('hidden');
+      } else {
+        ico.classList.add('hidden');
+      }
+
+      dot.classList.toggle('hidden', !c.is_live);
+      if (title.textContent !== (c.title || '')) {
+        title.textContent = c.title || '';
+      }
+      el.title = c.title || '';
+    }
+
+    function layoutCards() {
+      const n = cards.length;
+      if (n === 0) {
+        viewport.innerHTML = '';
+        nodePool.clear();
+        counterEl.classList.add('hidden');
+        return;
+      }
+      activeIdx = ((activeIdx % n) + n) % n;
+
+      const wantedSlots = new Map();
+      if (n === 1) {
+        wantedSlots.set(cards[0].key, 'pos-active');
+      } else if (n === 2) {
+        wantedSlots.set(cards[activeIdx].key, 'pos-active');
+        wantedSlots.set(cards[(activeIdx + 1) % 2].key, 'pos-next');
+      } else {
+        const offsets = [
+          [-2, 'pos-far-prev'],
+          [-1, 'pos-prev'],
+          [0, 'pos-active'],
+          [1, 'pos-next'],
+          [2, 'pos-far-next'],
+        ];
+        for (const [d, cls] of offsets) {
+          if (Math.abs(d) === 2 && n < 5) continue;
+          const idx = ((activeIdx + d) % n + n) % n;
+          const key = cards[idx].key;
+          if (!wantedSlots.has(key)) wantedSlots.set(key, cls);
+        }
+      }
+
+      // Remove stale nodes
+      for (const [k, el] of nodePool.entries()) {
+        if (!wantedSlots.has(k)) {
+          el.remove();
+          nodePool.delete(k);
+        }
+      }
+
+      // Mount / update visible slots
+      for (const [key, cls] of wantedSlots.entries()) {
+        const data = cards.find((x) => x.key === key);
+        if (!data) continue;
+        let el = nodePool.get(key);
+        const isNew = !el;
+        if (isNew) {
+          el = createCardNode(data);
+          nodePool.set(key, el);
+          viewport.appendChild(el);
+        }
+        updateCardNode(el, data);
+        if (isNew) {
+          el.className = `sc-card ${cls === 'pos-prev' ? 'pos-far-prev' : cls === 'pos-next' ? 'pos-far-next' : cls}`;
+          void el.offsetWidth;
+        }
+        el.className = `sc-card ${cls}`;
+      }
+
+      if (n > 1) {
+        const prefix = document.body.classList.contains('switcher-active') ? 'Alt+Tab 切换' : '滚轮切换';
+        counterEl.textContent = `${prefix} · ${activeIdx + 1}/${n}`;
+        counterEl.classList.remove('hidden');
+      } else {
+        counterEl.classList.add('hidden');
+      }
+    }
+
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (cards.length <= 1) return;
+        e.preventDefault();
+        const now = performance.now();
+        if (now < wheelLockUntil) return;
+        wheelLockUntil = now + 85;
+        const delta = e.deltaY > 0 ? 1 : -1;
+        activeIdx = (activeIdx + delta + cards.length) % cards.length;
+        layoutCards();
+      },
+      { passive: false }
+    );
+
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    window.__onSideCardsEvent = (msg) => {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'sync_cards') {
+        if (msg.media_base) mediaBase = msg.media_base;
+        if (msg.media_token) mediaToken = msg.media_token;
+        const prevActiveKey = cards[activeIdx]?.key || '';
+        cards = Array.isArray(msg.cards) ? msg.cards : [];
+        if (prevActiveKey && cards.length > 0) {
+          const found = cards.findIndex((c) => c.key === prevActiveKey);
+          if (found >= 0) activeIdx = found;
+          else activeIdx = Math.min(activeIdx, cards.length - 1);
+        } else {
+          activeIdx = 0;
+        }
+        layoutCards();
+      } else if (msg.type === 'switcher_step') {
+        document.body.classList.add('switcher-active');
+        const n = cards.length;
+        if (n > 0) {
+          const d = Number(msg.delta) || 1;
+          if (msg.first_open) {
+            activeIdx = n === 1 ? 0 : (d < 0 ? n - 1 : 1);
+          } else {
+            activeIdx = (activeIdx + d + n) % n;
+          }
+          layoutCards();
+        }
+      } else if (msg.type === 'switcher_confirm') {
+        document.body.classList.remove('switcher-active');
+        const cur = cards[activeIdx];
+        layoutCards();
+        if (cur) {
+          post('activate_side_card', {
+            kind: cur.kind,
+            hwnd: cur.hwnd || 0,
+            win_id: cur.win_id || 0,
+            item_id: cur.item_id || '',
+          });
+        }
+      } else if (msg.type === 'switcher_cancel') {
+        document.body.classList.remove('switcher-active');
+        layoutCards();
+      }
+    };
+  </script>
+</body>
+</html>

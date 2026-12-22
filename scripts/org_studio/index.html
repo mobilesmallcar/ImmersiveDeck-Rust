@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Org Studio · 通用部门协作与员工提示词维护系统</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070b14;
+    --panel: rgba(15, 22, 38, 0.76);
+    --panel-strong: rgba(17, 25, 44, 0.94);
+    --card: rgba(255, 255, 255, 0.048);
+    --border: rgba(255, 255, 255, 0.12);
+    --border-hi: rgba(83, 216, 251, 0.48);
+    --ink: #f1f5f9;
+    --muted: rgba(203, 213, 225, 0.68);
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --rose: #fb7185;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  *::-webkit-scrollbar { width: 5px; height: 5px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.42); }
+  html, body {
+    height: 100%;
+    background:
+      radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.14), transparent 38%),
+      radial-gradient(circle at 88% 90%, rgba(168, 85, 247, 0.12), transparent 40%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI Variable Display", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  select option { background: #0c1324; color: #f1f5f9; }
+  body.is-embed .shell { grid-template-rows: 46px 1fr; }
+  body.is-embed .topbar { padding: 0 16px; background: rgba(9, 14, 25, 0.72); }
+  body.is-embed .brand { display: none; }
+  body.is-embed .top-actions { width: 100%; justify-content: flex-end; }
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  /* App Shell */
+  .shell {
+    display: grid;
+    grid-template-rows: 58px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 0 20px;
+    background: rgba(10, 15, 27, 0.88);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(20px);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 15px;
+    letter-spacing: 0.01em;
+  }
+  .brand-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.34);
+  }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .save-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--emerald);
+    box-shadow: 0 0 8px var(--emerald);
+  }
+  .save-dot.dirty {
+    background: var(--amber);
+    box-shadow: 0 0 10px var(--amber);
+  }
+  .status-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 11px; border-radius: 999px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border);
+    font-size: 12px; color: var(--muted);
+  }
+
+  /* Buttons & Inputs */
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    border: none;
+    background: none;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 650;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255,255,255,0.22); }
+  .btn:active { transform: scale(0.98); }
+  .btn.primary {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.32), rgba(99, 102, 241, 0.36));
+    border-color: rgba(125, 211, 252, 0.56);
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+  .btn.primary:hover {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.44), rgba(99, 102, 241, 0.48));
+    border-color: rgba(186, 230, 253, 0.72);
+  }
+  .btn.emerald {
+    background: rgba(16, 185, 129, 0.18);
+    border-color: rgba(52, 211, 153, 0.44);
+    color: #a7f3d0;
+  }
+  .btn.danger {
+    background: rgba(244, 63, 94, 0.14);
+    border-color: rgba(251, 113, 133, 0.36);
+    color: #fecdd3;
+  }
+  .btn.danger:hover { background: rgba(244, 63, 94, 0.26); }
+  .btn.sm { padding: 5px 9px; font-size: 11.5px; border-radius: 8px; }
+  .btn.icon-only { width: 30px; height: 30px; padding: 0; border-radius: 999px; font-size: 15px; }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+  }
+  .field .hint { font-size: 11px; color: rgba(203, 213, 225, 0.5); }
+  input[type="text"], select, textarea {
+    width: 100%;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: rgba(6, 10, 20, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  input[type="text"]:focus, select:focus, textarea:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  }
+  :is(input, select, textarea):user-invalid {
+    border-color: var(--rose);
+    background: rgba(244, 63, 94, 0.08);
+  }
+  .error-msg {
+    display: none;
+    font-size: 11.5px;
+    color: #fda4af;
+  }
+  :is(input, select, textarea):user-invalid + .error-msg { display: block; }
+  textarea { resize: vertical; min-height: 70px; line-height: 1.55; }
+  textarea.prompt-box {
+    min-height: 200px;
+    font-family: "Cascadia Code", "Consolas", "Microsoft YaHei UI", monospace;
+    font-size: 12.5px;
+    line-height: 1.62;
+  }
+
+  /* 3-Column Spatial Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 270px minmax(420px, 1fr) 430px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+  }
+  .pane:last-child { border-right: none; }
+  .pane-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .sec-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  /* Left Sidebar: Orgs & Departments */
+  .left-pane { background: rgba(9, 14, 25, 0.72); }
+  .org-list, .dept-list { display: flex; flex-direction: column; gap: 6px; }
+  .org-item, .dept-item {
+    width: 100%;
+    text-align: left;
+    padding: 10px 11px;
+    border-radius: 12px;
+    background: var(--card);
+    border: 1px solid transparent;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .org-item:hover, .dept-item:hover { background: rgba(255,255,255,0.08); }
+  .org-item.active, .dept-item.active {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: var(--border-hi);
+  }
+  .item-ico {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: rgba(255,255,255,0.08);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 16px; flex-shrink: 0;
+  }
+  .item-meta { min-width: 0; flex: 1; }
+  .item-name { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dept-order {
+    font-size: 11px; font-weight: 800; color: var(--cyan);
+    font-variant-numeric: tabular-nums;
+    width: 20px; text-align: center; flex-shrink: 0;
+  }
+  .dept-moves { display: flex; gap: 2px; opacity: 0.55; }
+  .dept-item:hover .dept-moves { opacity: 1; }
+
+  /* Center Pane: Pipeline Flow + Dept Settings + Member Cards */
+  .flow-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--panel);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid var(--border);
+  }
+  .flow-node {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 13px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .flow-node.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: var(--border-hi);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.18);
+  }
+  .flow-arrow { color: rgba(148, 163, 184, 0.5); font-weight: 800; flex-shrink: 0; }
+  .card-panel {
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--panel);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: 80px 1fr 1fr; gap: 10px; }
+
+  .member-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+  }
+  .member-card {
+    text-align: left;
+    padding: 14px;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color 0.15s ease, transform 0.14s ease, background 0.15s ease;
+  }
+  .member-card:hover {
+    background: rgba(255,255,255,0.075);
+    transform: translateY(-1px);
+  }
+  .member-card.active {
+    background: rgba(56, 189, 248, 0.11);
+    border-color: var(--border-hi);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.34);
+  }
+  .mc-top { display: flex; align-items: center; gap: 10px; }
+  .mc-name { font-size: 14px; font-weight: 800; }
+  .mc-title { font-size: 11.5px; color: var(--muted); }
+  .tier-pill {
+    margin-left: auto;
+    font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    text-transform: uppercase;
+    background: rgba(168, 85, 247, 0.18); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.35);
+  }
+  .tier-pill.fast { background: rgba(16,185,129,0.16); color: #6ee7b7; border-color: rgba(52,211,153,0.35); }
+  .tier-pill.pro { background: rgba(244,63,94,0.18); color: #fda4af; border-color: rgba(251,113,133,0.4); }
+  .mc-desc { font-size: 12px; color: rgba(226, 232, 240, 0.85); line-height: 1.5; }
+  .tag-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .scope-tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600;
+  }
+  .scope-tag.in { background: rgba(16, 185, 129, 0.14); color: #a7f3d0; border: 1px solid rgba(52, 211, 153, 0.3); }
+  .scope-tag.out { background: rgba(244, 63, 94, 0.14); color: #fecdd3; border: 1px solid rgba(251, 113, 133, 0.32); }
+
+  /* Right Inspector Pane */
+  .right-pane { background: rgba(10, 15, 28, 0.84); }
+  .empty-inspector {
+    margin: auto;
+    text-align: center;
+    color: var(--muted);
+    padding: 28px;
+  }
+  .prompt-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* Native Modal Dialogs (Modern Web Guidance) */
+  dialog {
+    margin: auto;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 20px;
+    background: var(--panel-strong);
+    color: var(--ink);
+    box-shadow: 0 32px 90px rgba(0, 0, 0, 0.78);
+    width: min(680px, 92vw);
+    max-height: 86vh;
+  }
+  dialog:modal { overscroll-behavior: contain; }
+  dialog::backdrop {
+    background: rgba(3, 6, 14, 0.72);
+    backdrop-filter: blur(8px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  .dlg-body {
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 86vh;
+    overflow-y: auto;
+  }
+  .dlg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .dlg-head h1 { font-size: 18px; font-weight: 800; }
+  .dlg-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 6px;
+  }
+  .tpl-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .tpl-card {
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .tpl-card.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: var(--border-hi);
+  }
+  .tpl-card b { display: block; font-size: 13px; margin-bottom: 3px; }
+  .tpl-card small { font-size: 11px; color: var(--muted); }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #e0f2fe;
+    font-size: 12.5px;
+    font-weight: 650;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 9999;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 1180px) {
+    .workspace { grid-template-columns: 230px 1fr 370px; }
+  }
+  @media (max-width: 920px) {
+    .workspace { grid-template-columns: 1fr; overflow-y: auto; }
+    .pane { border-right: none; border-bottom: 1px solid var(--border); overflow: visible; }
+    .pane-scroll { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span>🏛️ Org Studio</span>
+      <span class="brand-pill">通用部门 · 活边界 · 提示词维护系统</span>
+    </div>
+    <div class="top-actions">
+      <span class="status-chip"><span class="save-dot" id="saveDot"></span><span id="saveText">已同步落盘</span></span>
+      <button type="button" class="btn" id="btnCloneOrg" title="复制当前整套组织为新业务线">📦 克隆组织</button>
+      <button type="button" class="btn emerald" id="btnExportAll">📋 导出整队派活总指令</button>
+      <button type="button" class="btn primary" id="btnSaveOrg">💾 保存 (Ctrl+S)</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT PANE: Organizations & Departments -->
+    <aside class="pane left-pane">
+      <div class="pane-scroll">
+        <section>
+          <div class="sec-head">
+            <span class="sec-title">业务组织 / 公司</span>
+            <button type="button" class="btn sm primary" id="btnNewOrg" command="show-modal" commandfor="dlgNewOrg">+ 新建</button>
+          </div>
+          <div class="org-list" id="orgList"></div>
+        </section>
+
+        <section>
+          <div class="sec-head">
+            <span class="sec-title">部门协作链路</span>
+            <button type="button" class="btn sm" id="btnAddDept">+ 部门</button>
+          </div>
+          <div class="dept-list" id="deptList"></div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- CENTER PANE: Org Header, Visual Flow, Dept Config, Members Grid -->
+    <section class="pane center-pane">
+      <div class="pane-scroll">
+        <div class="card-panel">
+          <div class="sec-head">
+            <span class="sec-title">组织概况</span>
+            <button type="button" class="btn sm danger" id="btnDeleteOrg">删除此组织</button>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="orgIcon">图标</label>
+              <input type="text" id="orgIcon" />
+            </div>
+            <div class="field">
+              <label for="orgName">组织名称</label>
+              <input type="text" id="orgName" required data-error="orgNameErr" />
+              <div id="orgNameErr" class="error-msg">请输入组织名称</div>
+            </div>
+            <div class="field">
+              <label for="orgDomain">适用领域</label>
+              <input type="text" id="orgDomain" placeholder="如：抖音/小红书、软件外包、电商选品" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="orgDesc">协作模式与定位说明</label>
+            <input type="text" id="orgDesc" placeholder="描述该团队的运作方式与核心目标" />
+          </div>
+        </div>
+
+        <div class="flow-strip" id="flowStrip" aria-label="部门上下游交接流程图"></div>
+
+        <div class="card-panel" id="deptEditorCard">
+          <div class="sec-head">
+            <span class="sec-title">当前部门配置 · 交接与质检门禁</span>
+            <button type="button" class="btn sm danger" id="btnDeleteDept">删除此部门</button>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="deptIcon">图标</label>
+              <input type="text" id="deptIcon" />
+            </div>
+            <div class="field">
+              <label for="deptName">部门名称</label>
+              <input type="text" id="deptName" required data-error="deptNameErr" />
+              <div id="deptNameErr" class="error-msg">部门名称不能为空</div>
+            </div>
+            <div class="field">
+              <label for="deptDeliverables">阶段交付物（逗号分隔）</label>
+              <input type="text" id="deptDeliverables" placeholder="如：spec.md, blueprint.json" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="deptMission">部门干什么（核心目标）</label>
+              <input type="text" id="deptMission" />
+            </div>
+            <div class="field">
+              <label for="deptUpstream">上游输入（从谁接手什么）</label>
+              <input type="text" id="deptUpstream" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="deptGate">质检门禁 / 红线标准（Gate）</label>
+            <input type="text" id="deptGate" placeholder="满足什么条件才放行给下一部门，不满足则红灯拦截" />
+          </div>
+        </div>
+
+        <section>
+          <div class="sec-head">
+            <span class="sec-title" id="membersHeading">本部门成员（点击编辑提示词与活边界）</span>
+            <button type="button" class="btn sm primary" id="btnAddMember">+ 新增成员</button>
+          </div>
+          <div class="member-grid" id="memberGrid"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: Member Prompt & Boundary Studio -->
+    <aside class="pane right-pane">
+      <div class="pane-scroll" id="inspectorWrap"></div>
+    </aside>
+  </main>
+</div>
+
+<!-- Native Modal: Create New Organization -->
+<dialog id="dlgNewOrg" closedby="any" aria-labelledby="dlgNewOrgTitle">
+  <form class="dlg-body" id="formNewOrg" method="dialog">
+    <div class="dlg-head">
+      <h1 id="dlgNewOrgTitle">新建业务组织 / 团队模板</h1>
+      <button type="button" class="btn icon-only" id="btnCloseNewOrg" aria-label="关闭">×</button>
+    </div>
+    <div class="field">
+      <label for="newOrgName">组织名称</label>
+      <input type="text" id="newOrgName" required autofocus placeholder="如：AI短剧工作室 / 跨境独立站团队" data-error="newOrgNameErr" />
+      <div id="newOrgNameErr" class="error-msg">请填写组织名称</div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="newOrgIcon">图标 Emoji</label>
+        <input type="text" id="newOrgIcon" value="🚀" />
+      </div>
+      <div class="field">
+        <label for="newOrgDomain">业务领域</label>
+        <input type="text" id="newOrgDomain" placeholder="如：短视频 / 软件 / 电商 / 投研" />
+      </div>
+    </div>
+    <div class="field">
+      <label>起步模板（可从成熟模板秒级克隆，或从空白起步）</label>
+      <div class="tpl-grid" id="tplGrid"></div>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn" id="btnCancelNewOrg">取消</button>
+      <button type="submit" class="btn primary">创建并进入维护</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Native Modal: Export Prompt -->
+<dialog id="dlgExport" closedby="any" aria-labelledby="dlgExportTitle">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <h1 id="dlgExportTitle">可直接派活的协作总指令</h1>
+      <button type="button" class="btn icon-only" id="btnCloseExport" aria-label="关闭">×</button>
+    </div>
+    <p class="hint">直接复制下方内容贴进任意新会话，或配合 <code>/teamwork</code> 即可秒级拉起该组织并严格执行各部门工作边界。</p>
+    <textarea class="prompt-box" id="exportTextarea" readonly style="min-height: 360px;"></textarea>
+    <div class="dlg-foot">
+      <button type="button" class="btn" id="btnCloseExportFoot">关闭</button>
+      <button type="button" class="btn primary" id="btnCopyExport">📋 一键复制</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Native Modal: Destructive Confirmation -->
+<dialog id="dlgConfirm" aria-labelledby="dlgConfirmTitle">
+  <form class="dlg-body" method="dialog">
+    <div class="dlg-head">
+      <h1 id="dlgConfirmTitle">确认删除</h1>
+    </div>
+    <p id="dlgConfirmMsg" style="color:var(--muted);"></p>
+    <div class="dlg-foot">
+      <button type="submit" value="cancel" class="btn" autofocus>取消</button>
+      <button type="submit" value="confirm" class="btn danger">确认删除</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const state = {
+  orgs: [],
+  templates: [],
+  currentOrg: null,
+  selectedDeptId: null,
+  selectedMemberId: null,
+  selectedTemplateId: '',
+  dirty: false,
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function setDirty(flag) {
+  state.dirty = flag;
+  const dot = document.getElementById('saveDot');
+  const txt = document.getElementById('saveText');
+  dot.classList.toggle('dirty', flag);
+  txt.textContent = flag ? '有未保存修改 (Ctrl+S)' : '已同步落盘';
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function parseList(text) {
+  return String(text || '').split(/[,，\n、]+/).map(s => s.trim()).filter(Boolean);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function currentDept() {
+  if (!state.currentOrg) return null;
+  return (state.currentOrg.departments || []).find(d => d.id === state.selectedDeptId) || (state.currentOrg.departments || [])[0] || null;
+}
+
+function currentMember() {
+  const d = currentDept();
+  if (!d) return null;
+  return (d.members || []).find(m => m.id === state.selectedMemberId) || (d.members || [])[0] || null;
+}
+
+async function loadInitial(selectOrgId = null) {
+  const [orgsData, tplData] = await Promise.all([api('/api/orgs'), api('/api/templates')]);
+  state.orgs = orgsData.orgs || [];
+  state.templates = tplData.templates || [];
+  renderTemplatePicker();
+  const targetId = selectOrgId || state.currentOrg?.id || state.orgs[0]?.id;
+  if (targetId) {
+    await selectOrg(targetId);
+  } else {
+    state.currentOrg = null;
+    renderAll();
+  }
+}
+
+async function selectOrg(orgId) {
+  const data = await api(`/api/orgs/${encodeURIComponent(orgId)}`);
+  state.currentOrg = data.org;
+  const firstDept = (state.currentOrg.departments || [])[0];
+  state.selectedDeptId = firstDept?.id || null;
+  state.selectedMemberId = firstDept?.members?.[0]?.id || null;
+  setDirty(false);
+  renderAll();
+}
+
+async function saveCurrentOrg(silent = false) {
+  if (!state.currentOrg) return;
+  const nameInput = document.getElementById('orgName');
+  if (!nameInput.checkValidity()) {
+    nameInput.reportValidity();
+    return;
+  }
+  const data = await api(`/api/orgs/${encodeURIComponent(state.currentOrg.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ org: state.currentOrg }),
+  });
+  state.currentOrg = data.org;
+  const listData = await api('/api/orgs');
+  state.orgs = listData.orgs || [];
+  setDirty(false);
+  renderOrgList();
+  renderDeptList();
+  renderFlowStrip();
+  if (!silent) showToast('✅ 组织配置与提示词已保存落盘');
+}
+
+function renderAll() {
+  renderOrgList();
+  renderOrgMeta();
+  renderDeptList();
+  renderFlowStrip();
+  renderDeptEditor();
+  renderMemberGrid();
+  renderInspector();
+}
+
+function renderOrgList() {
+  const el = document.getElementById('orgList');
+  el.innerHTML = state.orgs.map(o => `
+    <button type="button" class="org-item ${o.id === state.currentOrg?.id ? 'active' : ''}" data-org-id="${escapeHtml(o.id)}">
+      <span class="item-ico">${escapeHtml(o.icon || '🏢')}</span>
+      <span class="item-meta">
+        <div class="item-name">${escapeHtml(o.name)}</div>
+        <div class="item-sub">${o.dept_count} 部门 · ${o.member_count} 角色</div>
+      </span>
+    </button>
+  `).join('');
+}
+
+function renderOrgMeta() {
+  const o = state.currentOrg;
+  document.getElementById('orgIcon').value = o?.icon || '';
+  document.getElementById('orgName').value = o?.name || '';
+  document.getElementById('orgDomain').value = o?.domain || '';
+  document.getElementById('orgDesc').value = o?.description || '';
+}
+
+function renderDeptList() {
+  const el = document.getElementById('deptList');
+  const depts = state.currentOrg?.departments || [];
+  el.innerHTML = depts.map((d, idx) => `
+    <div class="dept-item ${d.id === state.selectedDeptId ? 'active' : ''}" data-dept-id="${escapeHtml(d.id)}" role="button" tabindex="0">
+      <span class="dept-order">${String(idx + 1).padStart(2, '0')}</span>
+      <span class="item-meta">
+        <div class="item-name">${escapeHtml(d.icon || '📂')} ${escapeHtml(d.name)}</div>
+        <div class="item-sub">${(d.members || []).length} 名成员</div>
+      </span>
+      <span class="dept-moves">
+        <button type="button" class="btn icon-only" data-move-dept="${idx}" data-dir="-1" title="上移" ${idx === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" class="btn icon-only" data-move-dept="${idx}" data-dir="1" title="下移" ${idx === depts.length - 1 ? 'disabled' : ''}>↓</button>
+      </span>
+    </div>
+  `).join('');
+}
+
+function renderFlowStrip() {
+  const el = document.getElementById('flowStrip');
+  const depts = state.currentOrg?.departments || [];
+  if (!depts.length) {
+    el.innerHTML = '<span class="hint">点击左侧「+ 部门」构建你的协作流水线</span>';
+    return;
+  }
+  el.innerHTML = depts.map((d, i) => `
+    <button type="button" class="flow-node ${d.id === state.selectedDeptId ? 'active' : ''}" data-flow-dept="${escapeHtml(d.id)}">
+      <span>${escapeHtml(d.icon || '📂')}</span>
+      <b>${String(i + 1).padStart(2, '0')} ${escapeHtml(d.name)}</b>
+      <span class="hint">(${(d.members || []).length}人)</span>
+    </button>
+    ${i < depts.length - 1 ? '<span class="flow-arrow" aria-hidden="true">→</span>' : ''}
+  `).join('');
+}
+
+function renderDeptEditor() {
+  const d = currentDept();
+  const card = document.getElementById('deptEditorCard');
+  if (!d) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  document.getElementById('deptIcon').value = d.icon || '';
+  document.getElementById('deptName').value = d.name || '';
+  document.getElementById('deptMission').value = d.mission || '';
+  document.getElementById('deptUpstream').value = d.upstream_input || '';
+  document.getElementById('deptDeliverables').value = (d.deliverables || []).join(', ');
+  document.getElementById('deptGate').value = d.quality_gate || '';
+  document.getElementById('membersHeading').textContent = `${d.icon || '📂'} ${d.name} · 部门成员 (${(d.members || []).length}人)`;
+}
+
+function renderMemberGrid() {
+  const grid = document.getElementById('memberGrid');
+  const d = currentDept();
+  if (!d) { grid.innerHTML = ''; return; }
+  const members = d.members || [];
+  if (!members.length) {
+    grid.innerHTML = '<div class="card-panel" style="grid-column:1/-1;color:var(--muted);">当前部门还没有成员，点击右上角「+ 新增成员」配置角色与提示词。</div>';
+    return;
+  }
+  grid.innerHTML = members.map(m => {
+    const tier = m.model_tier || 'balanced';
+    const inTags = (m.in_scope || []).slice(0, 3).map(t => `<span class="scope-tag in">✓ ${escapeHtml(t)}</span>`).join('');
+    const outTags = (m.out_of_scope || []).slice(0, 2).map(t => `<span class="scope-tag out">✕ ${escapeHtml(t)}</span>`).join('');
+    const resp = (m.responsibilities || []).slice(0, 2).join('；') || '点击右侧补充职责说明';
+    return `
+      <button type="button" class="member-card ${m.id === state.selectedMemberId ? 'active' : ''}" data-member-id="${escapeHtml(m.id)}">
+        <div class="mc-top">
+          <span class="item-ico">${escapeHtml(m.icon || '🤖')}</span>
+          <div>
+            <div class="mc-name">${escapeHtml(m.name)}</div>
+            <div class="mc-title">${escapeHtml(m.title || '未设头衔')}</div>
+          </div>
+          <span class="tier-pill ${escapeHtml(tier)}">${escapeHtml(tier)}</span>
+        </div>
+        <div class="mc-desc">${escapeHtml(resp)}</div>
+        <div class="tag-row">${inTags}${outTags}</div>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderInspector() {
+  const wrap = document.getElementById('inspectorWrap');
+  const d = currentDept();
+  const m = currentMember();
+  if (!d || !m) {
+    wrap.innerHTML = '<div class="empty-inspector">选中左侧任意成员<br/>即可可视化维护其职责、活边界与专属 System Prompt</div>';
+    return;
+  }
+  wrap.innerHTML = `
+    <div class="sec-head">
+      <span class="sec-title">成员配置 · 活边界与提示词</span>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn sm emerald" id="btnExportMember">📋 单人派活卡</button>
+        <button type="button" class="btn sm danger" id="btnDeleteMember">移除</button>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="field">
+        <label for="memIcon">头像</label>
+        <input type="text" id="memIcon" value="${escapeHtml(m.icon || '')}" />
+      </div>
+      <div class="field">
+        <label for="memName">姓名 / 代号</label>
+        <input type="text" id="memName" required value="${escapeHtml(m.name || '')}" />
+      </div>
+      <div class="field">
+        <label for="memTier">模型档位</label>
+        <select id="memTier">
+          <option value="fast" ${m.model_tier === 'fast' ? 'selected' : ''}>fast (极速低成本)</option>
+          <option value="balanced" ${(m.model_tier || 'balanced') === 'balanced' ? 'selected' : ''}>balanced (均衡主力)</option>
+          <option value="pro" ${m.model_tier === 'pro' ? 'selected' : ''}>pro (深度创作/架构)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="memTitle">职位头衔</label>
+      <input type="text" id="memTitle" value="${escapeHtml(m.title || '')}" placeholder="如：黄金三秒编剧 / 全栈主程" />
+    </div>
+
+    <div class="field">
+      <label for="memResp">干什么（核心职责，每行一条）</label>
+      <textarea id="memResp" rows="3">${escapeHtml((m.responsibilities || []).join('\n'))}</textarea>
+    </div>
+
+    <div class="grid-2">
+      <div class="field">
+        <label for="memInScope" style="color:#6ee7b7;">✅ 职责内（归他管）</label>
+        <textarea id="memInScope" rows="3" placeholder="逗号或换行分隔">${escapeHtml((m.in_scope || []).join('\n'))}</textarea>
+      </div>
+      <div class="field">
+        <label for="memOutScope" style="color:#fda4af;">🚫 活边界（严禁越界）</label>
+        <textarea id="memOutScope" rows="3" placeholder="逗号或换行分隔">${escapeHtml((m.out_of_scope || []).join('\n'))}</textarea>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="memDeliv">个人交付物（逗号分隔）</label>
+      <input type="text" id="memDeliv" value="${escapeHtml((m.deliverables || []).join(', '))}" />
+    </div>
+
+    <div class="field">
+      <div class="prompt-meta">
+        <label for="memPrompt">专属 System Prompt（提示词）</label>
+        <button type="button" class="btn sm" id="btnAutoPrompt">✨ 按职责与边界自动生成</button>
+      </div>
+      <textarea class="prompt-box" id="memPrompt">${escapeHtml(m.system_prompt || '')}</textarea>
+      <span class="hint" id="promptLen">${(m.system_prompt || '').length} 字</span>
+    </div>
+  `;
+
+  // Bind live updates
+  const bindVal = (id, fn) => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      fn(e.target.value);
+      setDirty(true);
+      renderMemberGrid();
+    });
+  };
+  bindVal('memIcon', v => { m.icon = v; });
+  bindVal('memName', v => { m.name = v; });
+  bindVal('memTitle', v => { m.title = v; });
+  bindVal('memResp', v => { m.responsibilities = v.split('\n').map(s => s.trim()).filter(Boolean); });
+  bindVal('memInScope', v => { m.in_scope = parseList(v); });
+  bindVal('memOutScope', v => { m.out_of_scope = parseList(v); });
+  bindVal('memDeliv', v => { m.deliverables = parseList(v); });
+  document.getElementById('memTier')?.addEventListener('change', (e) => {
+    m.model_tier = e.target.value;
+    setDirty(true);
+    renderMemberGrid();
+  });
+  document.getElementById('memPrompt')?.addEventListener('input', (e) => {
+    m.system_prompt = e.target.value;
+    document.getElementById('promptLen').textContent = `${m.system_prompt.length} 字`;
+    setDirty(true);
+  });
+
+  document.getElementById('btnAutoPrompt')?.addEventListener('click', () => {
+    const prompt = [
+      `你是【${d.name} · ${m.name}】（${m.title || '核心执行者'}）。`,
+      `核心职责：${(m.responsibilities || []).join('；') || d.mission || '完成本部门阶段任务'}。`,
+      `上游输入：${d.upstream_input || '来自上游部门的交接物'}。`,
+      `必须交付：${(m.deliverables?.length ? m.deliverables : d.deliverables || []).join('、') || '结构化阶段产物'}。`,
+      `✅ 归你负责：${(m.in_scope || []).join('、') || '本角色职责范围内全部事务'}。`,
+      `🚫 绝对工作边界（严禁越界）：${(m.out_of_scope || []).join('、') || '不擅自改动上下游部门决策，不未经确认执行外部高风险操作'}。`,
+      `质检门禁：${d.quality_gate || '交付前必须自检通过全部硬红线'}。`,
+    ].join('\n');
+    m.system_prompt = prompt;
+    document.getElementById('memPrompt').value = prompt;
+    document.getElementById('promptLen').textContent = `${prompt.length} 字`;
+    setDirty(true);
+    showToast('✨ 已按当前职责与边界生成标准提示词');
+  });
+
+  document.getElementById('btnExportMember')?.addEventListener('click', async () => {
+    if (state.dirty) await saveCurrentOrg(true);
+    const res = await api(`/api/orgs/${encodeURIComponent(state.currentOrg.id)}/export-prompt?member_id=${encodeURIComponent(m.id)}`);
+    openExportDialog(`单人派活卡 · ${m.name}`, res.prompt);
+  });
+
+  document.getElementById('btnDeleteMember')?.addEventListener('click', async () => {
+    const ok = await confirmAction(`确定要从「${d.name}」移除成员「${m.name}」吗？`);
+    if (!ok) return;
+    d.members = (d.members || []).filter(x => x.id !== m.id);
+    state.selectedMemberId = d.members[0]?.id || null;
+    setDirty(true);
+    renderDeptList();
+    renderFlowStrip();
+    renderMemberGrid();
+    renderInspector();
+  });
+}
+
+function renderTemplatePicker() {
+  const grid = document.getElementById('tplGrid');
+  const all = [
+    { id: '', icon: '📄', name: '空白起步', domain: '1个示例部门，完全自由定制' },
+    ...state.templates,
+  ];
+  grid.innerHTML = all.map(t => `
+    <button type="button" class="tpl-card ${state.selectedTemplateId === t.id ? 'active' : ''}" data-tpl="${escapeHtml(t.id)}">
+      <b>${escapeHtml(t.icon || '🏢')} ${escapeHtml(t.name)}</b>
+      <small>${escapeHtml(t.domain || '')}</small>
+    </button>
+  `).join('');
+}
+
+function openExportDialog(title, content) {
+  document.getElementById('dlgExportTitle').textContent = title;
+  document.getElementById('exportTextarea').value = content;
+  document.getElementById('dlgExport').showModal();
+}
+
+function confirmAction(message) {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById('dlgConfirm');
+    document.getElementById('dlgConfirmMsg').textContent = message;
+    const onClose = () => {
+      const val = dlg.returnValue;
+      dlg.returnValue = '';
+      resolve(val === 'confirm');
+    };
+    dlg.addEventListener('close', onClose, { once: true });
+    dlg.showModal();
+  });
+}
+
+// === Event Delegation & Controls ===
+document.getElementById('orgList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-org-id]');
+  if (!btn) return;
+  if (state.dirty) await saveCurrentOrg(true);
+  await selectOrg(btn.dataset.orgId);
+});
+
+document.getElementById('deptList').addEventListener('click', (e) => {
+  const mv = e.target.closest('[data-move-dept]');
+  if (mv) {
+    e.stopPropagation();
+    const idx = Number(mv.dataset.moveDept);
+    const dir = Number(mv.dataset.dir);
+    const depts = state.currentOrg.departments;
+    const target = idx + dir;
+    if (target >= 0 && target < depts.length) {
+      [depts[idx], depts[target]] = [depts[target], depts[idx]];
+      depts.forEach((d, i) => { d.order = i + 1; });
+      setDirty(true);
+      renderDeptList();
+      renderFlowStrip();
+    }
+    return;
+  }
+  const item = e.target.closest('[data-dept-id]');
+  if (!item) return;
+  state.selectedDeptId = item.dataset.deptId;
+  state.selectedMemberId = currentDept()?.members?.[0]?.id || null;
+  renderDeptList();
+  renderFlowStrip();
+  renderDeptEditor();
+  renderMemberGrid();
+  renderInspector();
+});
+
+document.getElementById('flowStrip').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-flow-dept]');
+  if (!btn) return;
+  state.selectedDeptId = btn.dataset.flowDept;
+  state.selectedMemberId = currentDept()?.members?.[0]?.id || null;
+  renderDeptList();
+  renderFlowStrip();
+  renderDeptEditor();
+  renderMemberGrid();
+  renderInspector();
+});
+
+document.getElementById('memberGrid').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-member-id]');
+  if (!card) return;
+  state.selectedMemberId = card.dataset.memberId;
+  renderMemberGrid();
+  renderInspector();
+});
+
+// Live org & dept field bindings
+const bindOrgField = (id, key) => {
+  document.getElementById(id).addEventListener('input', (e) => {
+    if (!state.currentOrg) return;
+    state.currentOrg[key] = e.target.value;
+    setDirty(true);
+    if (key === 'name' || key === 'icon') {
+      const item = state.orgs.find(x => x.id === state.currentOrg.id);
+      if (item) item[key] = e.target.value;
+      renderOrgList();
+    }
+  });
+};
+bindOrgField('orgIcon', 'icon');
+bindOrgField('orgName', 'name');
+bindOrgField('orgDomain', 'domain');
+bindOrgField('orgDesc', 'description');
+
+const bindDeptField = (id, fn) => {
+  document.getElementById(id).addEventListener('input', (e) => {
+    const d = currentDept();
+    if (!d) return;
+    fn(d, e.target.value);
+    setDirty(true);
+    renderDeptList();
+    renderFlowStrip();
+  });
+};
+bindDeptField('deptIcon', (d, v) => { d.icon = v; });
+bindDeptField('deptName', (d, v) => { d.name = v; document.getElementById('membersHeading').textContent = `${d.icon || '📂'} ${d.name} · 部门成员 (${(d.members || []).length}人)`; });
+bindDeptField('deptMission', (d, v) => { d.mission = v; });
+bindDeptField('deptUpstream', (d, v) => { d.upstream_input = v; });
+bindDeptField('deptDeliverables', (d, v) => { d.deliverables = parseList(v); });
+bindDeptField('deptGate', (d, v) => { d.quality_gate = v; });
+
+// Add Department / Member / Save / Clone / Delete / Export
+document.getElementById('btnAddDept').addEventListener('click', () => {
+  if (!state.currentOrg) return;
+  const depts = state.currentOrg.departments;
+  const n = depts.length + 1;
+  const newDept = {
+    id: `dept_${Date.now().toString(36)}`,
+    order: n,
+    name: `新部门 ${n}`,
+    icon: '📌',
+    mission: '',
+    upstream_input: depts[depts.length - 1]?.name ? `来自「${depts[depts.length - 1].name}」的交付物` : '',
+    deliverables: [],
+    quality_gate: '',
+    members: [],
+  };
+  depts.push(newDept);
+  state.selectedDeptId = newDept.id;
+  state.selectedMemberId = null;
+  setDirty(true);
+  renderAll();
+  document.getElementById('deptName').focus();
+});
+
+document.getElementById('btnDeleteDept').addEventListener('click', async () => {
+  const d = currentDept();
+  if (!d) return;
+  const ok = await confirmAction(`确定要删除部门「${d.name}」及其下 ${(d.members || []).length} 名成员吗？`);
+  if (!ok) return;
+  state.currentOrg.departments = state.currentOrg.departments.filter(x => x.id !== d.id);
+  state.selectedDeptId = state.currentOrg.departments[0]?.id || null;
+  state.selectedMemberId = currentDept()?.members?.[0]?.id || null;
+  setDirty(true);
+  renderAll();
+});
+
+document.getElementById('btnAddMember').addEventListener('click', () => {
+  const d = currentDept();
+  if (!d) return;
+  const m = {
+    id: `mem_${Date.now().toString(36)}`,
+    name: `新成员 ${(d.members || []).length + 1}`,
+    title: '专职执行角色',
+    icon: '🤖',
+    model_tier: 'balanced',
+    responsibilities: ['完成本部门分配的核心交付'],
+    in_scope: ['本部门职责'],
+    out_of_scope: ['不越界干预其他部门'],
+    deliverables: [...(d.deliverables || [])],
+    system_prompt: '',
+  };
+  d.members.push(m);
+  state.selectedMemberId = m.id;
+  setDirty(true);
+  renderDeptList();
+  renderFlowStrip();
+  renderMemberGrid();
+  renderInspector();
+  document.getElementById('memName')?.focus();
+});
+
+document.getElementById('btnSaveOrg').addEventListener('click', () => saveCurrentOrg(false));
+
+document.getElementById('btnCloneOrg').addEventListener('click', async () => {
+  if (!state.currentOrg) return;
+  if (state.dirty) await saveCurrentOrg(true);
+  const res = await api(`/api/orgs/${encodeURIComponent(state.currentOrg.id)}/clone`, {
+    method: 'POST',
+    body: JSON.stringify({ name: `${state.currentOrg.name}（新线）` }),
+  });
+  await loadInitial(res.org.id);
+  showToast(`📦 已克隆新组织「${res.org.name}」`);
+});
+
+document.getElementById('btnDeleteOrg').addEventListener('click', async () => {
+  if (!state.currentOrg) return;
+  const ok = await confirmAction(`确定永久删除组织「${state.currentOrg.name}」吗？此操作不可恢复。`);
+  if (!ok) return;
+  await api(`/api/orgs/${encodeURIComponent(state.currentOrg.id)}`, { method: 'DELETE' });
+  state.currentOrg = null;
+  await loadInitial();
+  showToast('已删除组织');
+});
+
+document.getElementById('btnExportAll').addEventListener('click', async () => {
+  if (!state.currentOrg) return;
+  if (state.dirty) await saveCurrentOrg(true);
+  const res = await api(`/api/orgs/${encodeURIComponent(state.currentOrg.id)}/export-prompt`);
+  openExportDialog(`整队派活总指令 · ${state.currentOrg.name}`, res.prompt);
+});
+
+// New Org dialog
+const dlgNewOrg = document.getElementById('dlgNewOrg');
+if (!('commandForElement' in HTMLButtonElement.prototype)) {
+  document.getElementById('btnNewOrg').addEventListener('click', () => dlgNewOrg.showModal());
+}
+document.getElementById('btnCloseNewOrg').addEventListener('click', () => dlgNewOrg.close());
+document.getElementById('btnCancelNewOrg').addEventListener('click', () => dlgNewOrg.close());
+document.getElementById('tplGrid').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-tpl]');
+  if (!c) return;
+  state.selectedTemplateId = c.dataset.tpl;
+  renderTemplatePicker();
+});
+document.getElementById('formNewOrg').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nameEl = document.getElementById('newOrgName');
+  if (!nameEl.checkValidity()) { nameEl.reportValidity(); return; }
+  const res = await api('/api/orgs', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: nameEl.value.trim(),
+      icon: document.getElementById('newOrgIcon').value.trim() || '🏢',
+      domain: document.getElementById('newOrgDomain').value.trim(),
+      template_id: state.selectedTemplateId || null,
+    }),
+  });
+  nameEl.value = '';
+  document.getElementById('newOrgDomain').value = '';
+  dlgNewOrg.close();
+  await loadInitial(res.org.id);
+  showToast(`🎉 已创建组织「${res.org.name}」`);
+});
+
+// Export dialog controls
+const dlgExport = document.getElementById('dlgExport');
+document.getElementById('btnCloseExport').addEventListener('click', () => dlgExport.close());
+document.getElementById('btnCloseExportFoot').addEventListener('click', () => dlgExport.close());
+document.getElementById('btnCopyExport').addEventListener('click', async () => {
+  const txt = document.getElementById('exportTextarea').value;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast('📋 已复制到剪贴板，可直接粘贴派活');
+  } catch (_) {
+    document.getElementById('exportTextarea').select();
+    document.execCommand('copy');
+    showToast('📋 已复制到剪贴板');
+  }
+});
+
+// Fallback click-outside light dismiss where closedby is unsupported
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+    dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+  }
+}
+
+// Sync aria-invalid with :user-invalid (Modern Web Guidance)
+const linkError = (el, shown) => {
+  const errorId = el.dataset.error;
+  if (!errorId) return;
+  const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== errorId);
+  if (shown) ids.push(errorId);
+  if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+  else el.removeAttribute('aria-describedby');
+};
+const syncAria = (el) => {
+  if (!el.matches?.('input, select, textarea')) return;
+  const invalid = el.matches(':user-invalid');
+  el.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+  linkError(el, invalid);
+};
+document.addEventListener('blur', (e) => syncAria(e.target), true);
+document.addEventListener('input', (e) => { if (e.target.hasAttribute?.('aria-invalid')) syncAria(e.target); });
+
+if (new URLSearchParams(window.location.search).get('embed') === '1') {
+  document.body.classList.add('is-embed');
+}
+
+// Ctrl+S quick save + embedded Escape bridge
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    saveCurrentOrg(false);
+  } else if (e.key === 'Escape' && !document.querySelector('dialog[open]') && window.parent !== window) {
+    e.preventDefault();
+    window.parent.postMessage({ type: 'org_studio_esc' }, '*');
+  }
+});
+
+loadInitial().catch(err => showToast(`加载失败: ${err.message}`));
+</script>
+</body>
+</html>

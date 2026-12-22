@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ImmersiveDeck Top-Right Cyber HUD</title>
+  <style>
+    :root {
+      --hud-fg: #e2f7ff;
+      --hud-accent: #5ef2ff;
+      --hud-glow: rgba(56, 189, 248, 0.55);
+      --hud-shadow: rgba(0, 0, 0, 0.92);
+      --hud-font-px: 11px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Cascadia Code", "Segoe UI Variable", "Microsoft YaHei UI", monospace;
+      color: var(--hud-fg);
+      user-select: none;
+    }
+
+    body.light-bg {
+      --hud-shadow: rgba(255, 255, 255, 0.95);
+    }
+
+    /* Frameless, borderless, non-intrusive top-right floating hacker stack */
+    .hud-stack {
+      position: fixed;
+      top: 4px;
+      right: 6px;
+      left: 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    .hud-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      max-width: 100%;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(6, 12, 24, 0.0) 0%, rgba(6, 12, 24, 0.56) 16%, rgba(6, 12, 24, 0.72) 100%);
+      cursor: pointer;
+      opacity: 0;
+      transform: translateX(18px);
+      transition: opacity 0.42s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), filter 0.36s ease, padding 0.3s ease;
+    }
+    body.light-bg .hud-row {
+      background: linear-gradient(90deg, rgba(248, 250, 252, 0.0) 0%, rgba(248, 250, 252, 0.22) 18%, rgba(248, 250, 252, 0.38) 100%);
+    }
+    .hud-row.show {
+      opacity: 0.90;
+      transform: translateX(0);
+    }
+    /* Running tasks auto-shrink into sleek persistent compact pills so they stay visible without cluttering! */
+    .hud-row.running.compact {
+      padding: 3px 10px;
+      opacity: 0.78;
+    }
+    .hud-row.running.compact .hud-text {
+      max-width: 158px;
+      font-size: calc(var(--hud-font-px) * 0.96);
+    }
+    /* Hovering ANY task pill smoothly expands to 100% full untruncated multi-line content! */
+    .hud-row:hover,
+    .hud-row.running.compact:hover {
+      padding: 6px 13px;
+      border-radius: 14px;
+      opacity: 0.99;
+      transform: translateX(-3px);
+      align-items: flex-start;
+    }
+    .hud-row:hover .hud-text,
+    .hud-row.running.compact:hover .hud-text {
+      max-width: 320px;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      word-break: break-word;
+      line-height: 1.48;
+      font-size: calc(var(--hud-font-px) + 0.5px);
+    }
+    /* Gentle auto fade-out ONLY after task completes */
+    .hud-row.auto-fading {
+      opacity: 0 !important;
+      transform: translateY(-6px) translateX(8px) !important;
+      filter: blur(2px);
+      transition: opacity 1.15s ease, transform 1.15s ease, filter 1.15s ease;
+    }
+    /* Snappy fast manual click dismiss (160ms cyber slice!) */
+    .hud-row.fast-dismiss {
+      opacity: 0 !important;
+      transform: translateX(34px) skewX(-14deg) scale(0.92) !important;
+      filter: blur(3px) brightness(1.6);
+      transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.4, 0, 1, 1), filter 0.16s ease;
+    }
+
+    .hud-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--hud-accent);
+      box-shadow: 0 0 8px var(--hud-accent);
+    }
+    .hud-row.running .hud-dot {
+      animation: blink 1.6s steps(2, end) infinite;
+    }
+    .hud-row.done .hud-dot {
+      background: #34d399;
+      box-shadow: 0 0 9px rgba(52, 211, 153, 0.85);
+    }
+    .hud-row.todo .hud-dot {
+      background: #fbbf24;
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+    }
+    .hud-row.todo .hud-elapsed { display: none; }
+    .hud-row.todo {
+      opacity: 0.82;
+      padding: 3px 10px;
+    }
+    .hud-row.todo .hud-text {
+      max-width: 196px;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 0.95; }
+      50% { opacity: 0.28; }
+    }
+
+    .hud-text {
+      font-size: var(--hud-font-px);
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      color: var(--hud-fg);
+      text-shadow: 0 0 10px var(--hud-glow), 0 1px 4px var(--hud-shadow), 0 0 2px var(--hud-shadow);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 280px;
+      transition: max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), font-size 0.22s ease;
+    }
+    .hud-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--hud-accent);
+      text-shadow: 0 0 8px var(--hud-glow), 0 1px 3px var(--hud-shadow);
+      flex-shrink: 0;
+    }
+    .hud-elapsed {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--hud-accent);
+      opacity: 0.78;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .hud-row.done .hud-elapsed { display: none; }
+    .hud-x {
+      font-size: 12px;
+      color: var(--hud-accent);
+      opacity: 0;
+      transition: opacity 0.14s ease;
+      margin-left: 2px;
+    }
+    .hud-row:hover .hud-x { opacity: 0.85; }
+
+    /* Hacker Danmaku Streaming Output Lane (Cyberus live spoken replies gliding in from right!) */
+    .danmaku-lane {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+      margin-top: 6px;
+      width: 100%;
+    }
+    .dm-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 4px 12px 4px 14px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(6, 12, 24, 0.0) 0%, rgba(6, 12, 24, 0.54) 16%, rgba(6, 12, 24, 0.74) 100%);
+      cursor: pointer;
+      opacity: 0;
+      transform: translateX(48px);
+      transition: opacity 0.36s ease, transform 0.46s cubic-bezier(0.22, 1, 0.36, 1), filter 0.4s ease;
+    }
+    body.light-bg .dm-line {
+      background: linear-gradient(90deg, rgba(248, 250, 252, 0.0) 0%, rgba(248, 250, 252, 0.76) 16%, rgba(248, 250, 252, 0.92) 100%);
+    }
+    .dm-line.show {
+      opacity: 0.95;
+      transform: translateX(0);
+    }
+    .dm-line.fading {
+      opacity: 0 !important;
+      transform: translateX(-28px) !important;
+      filter: blur(2.5px);
+      transition: opacity 0.95s ease, transform 0.95s ease, filter 0.95s ease;
+    }
+    .dm-badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--dm-accent, var(--hud-accent));
+      text-shadow: 0 0 8px var(--dm-glow, var(--hud-glow)), 0 1px 3px var(--hud-shadow);
+      flex-shrink: 0;
+    }
+    .dm-text {
+      font-size: calc(var(--hud-font-px) + 0.5px);
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      color: var(--hud-fg);
+      text-shadow: 0 0 10px var(--dm-glow, var(--hud-glow)), 0 1px 4px var(--hud-shadow), 0 0 2px var(--hud-shadow);
+      white-space: normal;
+      word-break: break-word;
+      line-height: 1.45;
+      max-width: 318px;
+    }
+    .dm-line {
+      border-radius: 14px;
+      align-items: flex-start;
+    }
+    .dm-cursor {
+      display: inline-block;
+      width: 5px;
+      height: 12px;
+      background: var(--dm-accent, var(--hud-accent));
+      box-shadow: 0 0 8px var(--dm-accent, var(--hud-accent));
+      animation: curBlink 0.7s steps(2) infinite;
+      flex-shrink: 0;
+    }
+    .dm-line.stream-done .dm-cursor { display: none; }
+    @keyframes curBlink {
+      0%, 100% { opacity: 0.95; }
+      50% { opacity: 0.1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-stack" id="hudStack">
+    <div id="taskRows" style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:100%;"></div>
+    <div class="danmaku-lane" id="danmakuLane"></div>
+  </div>
+
+  <script>
+    const post = (type, extra = {}) => {
+      try { window.ipc.postMessage(JSON.stringify({ type, ...extra })); } catch (_) {}
+    };
+
+    const stack = document.getElementById('taskRows');
+    const danmakuLane = document.getElementById('danmakuLane');
+    const GLYPHS = '01λ∆ΞΨ<>/:+';
+    const items = new Map(); // id -> { el, status, startedAt, compactT, fadeT, removeT }
+    let activeDanmaku = 0;
+    let seq = 1;
+
+    const TONE_DANMAKU_COLORS = {
+      yujie_sweet: { accent: '#fb7185', glow: 'rgba(251,113,133,0.62)' },
+      maid_master: { accent: '#e879f9', glow: 'rgba(232,121,249,0.62)' },
+      bro_funny:   { accent: '#fbbf24', glow: 'rgba(251,191,36,0.60)' },
+      gentle_heal: { accent: '#7dd3fc', glow: 'rgba(125,211,252,0.58)' },
+      chuuni_mech: { accent: '#38e8ff', glow: 'rgba(56,232,255,0.62)' },
+      formal_pro:  { accent: '#60a5fa', glow: 'rgba(96,165,250,0.58)' },
+    };
+
+    const THEME_PRESETS = {
+      cyan:    { is_light_bg: false, fg: '#e2f7ff', accent: '#5ef2ff', glow: 'rgba(56,189,248,0.58)' },
+      violet:  { is_light_bg: false, fg: '#f3e8ff', accent: '#c084fc', glow: 'rgba(192,132,252,0.58)' },
+      amber:   { is_light_bg: false, fg: '#fef3c7', accent: '#fbbf24', glow: 'rgba(251,191,36,0.55)' },
+      emerald: { is_light_bg: false, fg: '#d1fae5', accent: '#34d399', glow: 'rgba(52,211,153,0.55)' },
+      ink:     { is_light_bg: true,  fg: '#0a1628', accent: '#0284c7', glow: 'rgba(255,255,255,0.9)' },
+    };
+
+    function applyPalette(pal) {
+      if (!pal) return;
+      document.body.classList.toggle('light-bg', !!pal.is_light_bg);
+      document.documentElement.style.setProperty('--hud-fg', pal.fg || '#e2f7ff');
+      document.documentElement.style.setProperty('--hud-accent', pal.accent || '#5ef2ff');
+      document.documentElement.style.setProperty('--hud-glow', pal.glow || 'rgba(56,189,248,0.55)');
+    }
+
+    function decodeInto(el, finalStr) {
+      if (el.dataset.lastText === finalStr) return;
+      el.dataset.lastText = finalStr;
+      let step = 0;
+      const total = Math.max(7, Math.min(16, finalStr.length + 4));
+      const t = setInterval(() => {
+        step += 1;
+        const locked = Math.floor((step / total) * finalStr.length);
+        let out = finalStr.slice(0, locked);
+        const rem = Math.min(3, finalStr.length - locked);
+        for (let i = 0; i < rem; i++) out += GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+        el.textContent = out;
+        if (step >= total) {
+          el.textContent = finalStr;
+          clearInterval(t);
+        }
+      }, 22);
+    }
+
+    function fmtElapsed(sec) {
+      if (sec < 60) return `${sec}s`;
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}m${s < 10 ? '0' : ''}${s}s`;
+    }
+
+    // Live 1s elapsed timer ticker for persistent running pills (zero work when empty)
+    setInterval(() => {
+      if (items.size === 0) return;
+      const now = Date.now();
+      for (const rec of items.values()) {
+        if (rec.status === 'running') {
+          const el = rec.el.querySelector('.hud-elapsed');
+          if (el) el.textContent = fmtElapsed(Math.max(1, Math.floor((now - rec.startedAt) / 1000)));
+        }
+      }
+    }, 1000);
+
+    function checkIdle() {
+      if (items.size === 0 && activeDanmaku <= 0) {
+        post('top_hud_idle');
+      }
+    }
+
+    // Streams Cyberus's spoken reply right-to-left like sleek cyberpunk hacker danmaku!
+    function pushHackerDanmaku(speaker, fullText, toneStyle = '') {
+      const raw = String(fullText || '').replace(/\s+/g, ' ').trim();
+      if (!raw) return;
+      const tonePal = TONE_DANMAKU_COLORS[toneStyle] || null;
+      // Split long replies into crisp readable danmaku clauses (<=24 chars each)
+      const chunks = [];
+      const parts = raw.split(/(?<=[，。！？；,.!?;])/);
+      let buf = '';
+      for (const p of parts) {
+        if ((buf + p).length > 24 && buf.length > 0) {
+          chunks.push(buf.trim());
+          buf = p;
+        } else {
+          buf += p;
+        }
+      }
+      if (buf.trim()) chunks.push(buf.trim());
+      const finalChunks = chunks.slice(0, 4);
+
+      finalChunks.forEach((lineText, idx) => {
+        setTimeout(() => {
+          const el = document.createElement('div');
+          el.className = 'dm-line';
+          if (tonePal) {
+            el.style.setProperty('--dm-accent', tonePal.accent);
+            el.style.setProperty('--dm-glow', tonePal.glow);
+          }
+          el.innerHTML = `<span class="dm-badge">${idx === 0 ? (speaker || 'CYBERUS') : '»'}</span><span class="dm-text"></span><span class="dm-cursor"></span>`;
+          const textEl = el.querySelector('.dm-text');
+          danmakuLane.appendChild(el);
+          activeDanmaku += 1;
+          while (danmakuLane.children.length > 4) {
+            danmakuLane.firstElementChild.remove();
+            activeDanmaku = Math.max(0, activeDanmaku - 1);
+          }
+          requestAnimationFrame(() => el.classList.add('show'));
+
+          // Character-by-character hacker stream with leading glitch glyph
+          let pos = 0;
+          const streamT = setInterval(() => {
+            pos += 1;
+            const head = lineText.slice(0, pos);
+            const tail = pos < lineText.length ? GLYPHS[Math.floor(Math.random() * GLYPHS.length)] : '';
+            textEl.textContent = head + tail;
+            if (pos >= lineText.length) {
+              textEl.textContent = lineText;
+              el.classList.add('stream-done');
+              clearInterval(streamT);
+            }
+          }, 42);
+
+          const removeNow = () => {
+            clearInterval(streamT);
+            el.classList.add('fading');
+            setTimeout(() => {
+              if (el.parentNode) {
+                el.remove();
+                activeDanmaku = Math.max(0, activeDanmaku - 1);
+                checkIdle();
+              }
+            }, 960);
+          };
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeNow();
+          });
+          const holdMs = Math.max(4600, lineText.length * 165 + 2600);
+          setTimeout(removeNow, holdMs);
+        }, idx * 780);
+      });
+    }
+
+    function dismissItem(id, fast = false) {
+      const rec = items.get(id);
+      if (!rec) return;
+      clearTimeout(rec.compactT);
+      clearTimeout(rec.fadeT);
+      clearTimeout(rec.removeT);
+      rec.el.classList.remove('show');
+      rec.el.classList.add(fast ? 'fast-dismiss' : 'auto-fading');
+      const delay = fast ? 175 : 1180;
+      rec.removeT = setTimeout(() => {
+        rec.el.remove();
+        items.delete(id);
+        checkIdle();
+      }, delay);
+    }
+
+    function upsertHudItem(id, tag, text, status = 'running', autoFadeMs = 0) {
+      const key = String(id || `hud-${seq++}`);
+      const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+      if (!clean) return;
+
+      let rec = items.get(key);
+      if (!rec) {
+        const row = document.createElement('div');
+        row.className = `hud-row ${status}`;
+        row.innerHTML = `<span class="hud-tag"></span><span class="hud-text"></span><span class="hud-elapsed"></span><span class="hud-dot"></span><span class="hud-x">×</span>`;
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dismissItem(key, true);
+        });
+        stack.prepend(row);
+        rec = { el: row, status, startedAt: Date.now(), compactT: 0, fadeT: 0, removeT: 0 };
+        items.set(key, rec);
+        requestAnimationFrame(() => row.classList.add('show'));
+
+        // Keep stack ultra-clean: max 6 lines (never evict a running task in favor of old done ones)
+        while (stack.children.length > 6) {
+          let victimKey = null;
+          for (const [k, v] of items.entries()) {
+            if (v.status !== 'running') victimKey = k;
+          }
+          if (!victimKey) break;
+          const v = items.get(victimKey);
+          if (v) {
+            clearTimeout(v.compactT);
+            clearTimeout(v.fadeT);
+            clearTimeout(v.removeT);
+            v.el.remove();
+            items.delete(victimKey);
+          }
+        }
+      }
+
+      clearTimeout(rec.compactT);
+      clearTimeout(rec.fadeT);
+      clearTimeout(rec.removeT);
+      rec.status = status;
+      rec.el.classList.remove('auto-fading', 'fast-dismiss', 'running', 'done', 'todo');
+      rec.el.classList.add(status, 'show');
+      rec.el.querySelector('.hud-tag').textContent = tag || 'λ';
+      decodeInto(rec.el.querySelector('.hud-text'), clean);
+
+      if (status === 'running') {
+        // NEVER disappear while running! Shrink cleanly into a sleek compact pill after 3.6s!
+        const elap = rec.el.querySelector('.hud-elapsed');
+        if (elap && !elap.textContent) elap.textContent = '1s';
+        rec.compactT = setTimeout(() => {
+          if (rec.status === 'running') rec.el.classList.add('compact');
+        }, 3600);
+      } else if (status === 'todo') {
+        // Pending user todo stays cleanly pinned on top-right HUD until completed!
+        rec.el.classList.remove('compact');
+      } else {
+        // Task finished -> expand cleanly, flash emerald check, and auto-fade out!
+        rec.el.classList.remove('compact');
+        const fade = autoFadeMs > 0 ? autoFadeMs : 4200;
+        rec.fadeT = setTimeout(() => dismissItem(key, false), fade);
+      }
+    }
+
+    function syncPendingTodos(todos) {
+      const activeIds = new Set();
+      const pending = (todos || []).filter(t => t && !t.done && (t.text || '').trim()).slice(0, 2);
+      for (const t of pending) {
+        const key = `todo-${t.id || t.text.slice(0, 12)}`;
+        activeIds.add(key);
+        const rec = items.get(key);
+        if (!rec) {
+          upsertHudItem(key, '待办', t.text.trim(), 'todo', 0);
+        } else {
+          decodeInto(rec.el.querySelector('.hud-text'), t.text.trim().slice(0, 220));
+        }
+      }
+      for (const [k, rec] of Array.from(items.entries())) {
+        if (k.startsWith('todo-') && !activeIds.has(k)) {
+          dismissItem(k, true);
+        }
+      }
+    }
+
+    function syncActiveTurrets(turrets) {
+      const activeIds = new Set();
+      for (const t of (turrets || [])) {
+        if (!t || !t.is_active) continue;
+        const key = `turret-${t.slot || t.session_id || '1'}`;
+        activeIds.add(key);
+        const label = t.current_step || t.topic || '炮塔作战推进中';
+        const tag = `${t.slot || 1}号`;
+        const rec = items.get(key);
+        if (!rec) {
+          upsertHudItem(key, tag, label, 'running', 0);
+        } else {
+          rec.el.querySelector('.hud-tag').textContent = tag;
+          decodeInto(rec.el.querySelector('.hud-text'), String(label).slice(0, 220));
+        }
+      }
+      // Any turret that was running and is now idle -> mark done & fade cleanly!
+      for (const [k, rec] of Array.from(items.entries())) {
+        if (k.startsWith('turret-') && rec.status === 'running' && !activeIds.has(k)) {
+          const prevTxt = rec.el.querySelector('.hud-text')?.dataset?.lastText || '炮塔任务已完成';
+          upsertHudItem(k, '✓', `${prevTxt} · 已完成`, 'done', 4200);
+        }
+      }
+    }
+
+    window.__onHudEvent = (msg) => {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'hud_palette') {
+        const theme = String(msg.theme || 'auto');
+        if (theme !== 'auto' && THEME_PRESETS[theme]) {
+          applyPalette(THEME_PRESETS[theme]);
+        } else if (msg.palette) {
+          applyPalette(msg.palette);
+        }
+      } else if (msg.type === 'hud_push') {
+        const status = msg.status || 'running';
+        const fade = status === 'running' ? 0 : (typeof msg.fade_ms === 'number' ? msg.fade_ms : 4200);
+        upsertHudItem(msg.id, msg.tag || 'λ', msg.text || '', status, fade);
+      } else if (msg.type === 'hud_sync_turrets') {
+        syncActiveTurrets(msg.turrets || []);
+      } else if (msg.type === 'hud_sync_todos') {
+        syncPendingTodos(msg.todos || []);
+      } else if (msg.type === 'hud_font') {
+        const px = Math.max(9, Math.min(18, Number(msg.font_px || 11)));
+        document.documentElement.style.setProperty('--hud-font-px', `${px}px`);
+      } else if (msg.type === 'hud_orb_whisper') {
+        const key = 'orb-whisper';
+        if (msg.show && msg.text) {
+          upsertHudItem(key, '✦', msg.text, 'done', 5200);
+          const rec = items.get(key);
+          if (rec) {
+            rec.el.style.borderRadius = '14px';
+            const tEl = rec.el.querySelector('.hud-text');
+            if (tEl) {
+              tEl.style.whiteSpace = 'normal';
+              tEl.style.maxWidth = '318px';
+              tEl.style.lineHeight = '1.45';
+            }
+          }
+        } else {
+          dismissItem(key, false);
+        }
+      } else if (msg.type === 'hud_danmaku') {
+        pushHackerDanmaku(msg.speaker || 'CYBERUS', msg.text || '', msg.tone_style || '');
+      } else if (msg.type === 'hud_dismiss_prefix') {
+        const pref = String(msg.prefix || '');
+        if (pref) {
+          for (const k of Array.from(items.keys())) {
+            if (k.startsWith(pref)) dismissItem(k, true);
+          }
+        }
+      } else if (msg.type === 'hud_clear') {
+        for (const k of Array.from(items.keys())) dismissItem(k, true);
+      }
+    };
+  </script>
+</body>
+</html>

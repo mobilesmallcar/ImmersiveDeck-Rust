@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Long-Screenshot Live HUD</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
+    background: transparent;
+    font-family: "Segoe UI Variable Display", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    color: #eef6ff;
+  }
+  .ls-bar {
+    position: fixed; inset: 6px; border-radius: 16px;
+    padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: linear-gradient(135deg, rgba(11, 17, 30, 0.92), rgba(8, 12, 22, 0.95));
+    backdrop-filter: blur(26px) saturate(180%);
+    border: 1px solid rgba(83, 216, 251, 0.45);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), 0 0 18px rgba(56, 189, 248, 0.20);
+  }
+  .ls-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .ls-pulse {
+    width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+    background: #34d399; box-shadow: 0 0 10px #34d399;
+    animation: pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+  }
+  .ls-stat { font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+  .ls-sub { font-size: 11px; color: rgba(168, 198, 232, 0.72); white-space: nowrap; }
+  .ls-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .ls-btn {
+    height: 30px; padding: 0 10px; border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.07); color: #e2f2ff;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+  }
+  .ls-btn:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .ls-btn.manual-on {
+    background: rgba(251, 191, 36, 0.22); border-color: rgba(251, 191, 36, 0.55); color: #fde68a;
+  }
+  .ls-btn.primary {
+    background: linear-gradient(135deg, #22d3ee, #6366f1);
+    border-color: rgba(255, 255, 255, 0.25); color: #fff;
+  }
+  .ls-btn.danger { width: 30px; padding: 0; border-radius: 999px; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; }
+  .ls-btn.danger:hover {
+    background: rgba(244, 63, 94, 0.30); border-color: rgba(251, 113, 133, 0.55);
+  }
+</style>
+</head>
+<body>
+<div class="ls-bar">
+  <div class="ls-left">
+    <span class="ls-pulse"></span>
+    <div>
+      <div class="ls-stat" id="lsStat">正在长截图 · 1 帧</div>
+      <div class="ls-sub" id="lsSub">自动滚动拼接中 · 可随时切手动滚</div>
+    </div>
+  </div>
+  <div class="ls-actions">
+    <button class="ls-btn" id="btnMode">切手动滚</button>
+    <button class="ls-btn" id="btnPin">贴图</button>
+    <button class="ls-btn primary" id="btnDone">✓ 完成</button>
+    <button class="ls-btn danger" id="btnCancel" title="取消 (ESC)">×</button>
+  </div>
+</div>
+<script>
+(() => {
+  const post = (type, payload = {}) => {
+    try { window.ipc.postMessage(JSON.stringify({ type, ...payload })); } catch (_) {}
+  };
+  const statEl = document.getElementById('lsStat');
+  const subEl = document.getElementById('lsSub');
+  const modeBtn = document.getElementById('btnMode');
+  let manual = false;
+
+  window.__updateLongShotHud = (p) => {
+    if (typeof p.manual === 'boolean') {
+      manual = p.manual;
+      modeBtn.classList.toggle('manual-on', manual);
+      modeBtn.textContent = manual ? '恢复自动' : '切手动滚';
+    }
+    statEl.textContent = `长截图 · ${p.frames || 1} 帧 · ${p.height || 0}px`;
+    subEl.textContent = manual ? '手动滚动目标页面即可实时拼接 · ESC 完成' : '自动滚动拼接中 · ESC 随时结束';
+  };
+
+  modeBtn.addEventListener('click', () => {
+    manual = !manual;
+    modeBtn.classList.toggle('manual-on', manual);
+    modeBtn.textContent = manual ? '恢复自动' : '切手动滚';
+    subEl.textContent = manual ? '手动滚动目标页面即可实时拼接 · ESC 完成' : '自动滚动拼接中 · ESC 随时结束';
+    post('ls_toggle_manual', { manual });
+  });
+  document.getElementById('btnDone').addEventListener('click', () => post('ls_finish', { pin: false }));
+  document.getElementById('btnPin').addEventListener('click', () => post('ls_finish', { pin: true }));
+  document.getElementById('btnCancel').addEventListener('click', () => post('ls_cancel'));
+})();
+</script>
+</body>
+</html>

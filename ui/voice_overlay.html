@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ImmersiveDeck Voice Control Center</title>
+  <style>
+    :root {
+      --v-p1: #38e8ff;
+      --v-p2: #818cf8;
+      --v-p3: #f472b6;
+      --v-glow: rgba(56, 232, 255, 0.55);
+      --v-halo: rgba(56, 232, 255, 0.16);
+      --v-scale: 1;
+      --v-font-px: 15px;
+      --v-reply-px: 12.5px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Segoe UI Variable Display", "Segoe UI Variable", "Microsoft YaHei UI", system-ui, sans-serif;
+      color: #f4faff;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    /* Completely frameless floating holographic stage — zero heavy box, silky feathered atmospheric core */
+    .stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 12px 24px;
+      opacity: 1;
+      transform: scale(var(--v-scale)) translateY(0);
+      filter: blur(0);
+      transition: opacity 0.34s cubic-bezier(0.16, 1, 0.3, 1), transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), filter 0.34s ease;
+    }
+    .stage.entering {
+      opacity: 0;
+      transform: scale(calc(var(--v-scale) * 0.82)) translateY(22px);
+      filter: blur(11px);
+      transition: none !important;
+    }
+    .stage.dissolving {
+      opacity: 0;
+      transform: scale(calc(var(--v-scale) * 1.07)) skewX(-4deg);
+      filter: blur(6px) brightness(1.65);
+      transition: opacity 0.34s ease, transform 0.36s cubic-bezier(0.4, 0, 1, 1), filter 0.34s ease;
+    }
+
+    /* Pure zero-box, zero-oval floating stage — 100% transparent backdrop! */
+    .hologram-shell {
+      position: relative;
+      width: 100%;
+      max-width: 620px;
+      padding: 8px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: transparent !important;
+      transition: all 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.style-minimal .hologram-shell {
+      max-width: 520px;
+      padding: 6px 16px;
+      gap: 4px;
+    }
+    body.style-orb .hologram-shell {
+      padding: 4px 18px;
+      gap: 4px;
+    }
+    body.style-hacker .hologram-shell {
+      font-family: "Cascadia Code", "JetBrains Mono", "Microsoft YaHei UI", monospace;
+    }
+
+    /* Hairline luminous prism horizon — omitted so waveform floats ultra-pure */
+    .prism-beam { display: none; }
+
+    /* Ultra-clean pure-text status whisper (ZERO dark pill box!) */
+    .live-whisper {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 2px 6px;
+      background: transparent;
+      font-size: 11.5px;
+      font-weight: 620;
+      letter-spacing: 0.08em;
+      color: rgba(235, 249, 255, 0.90);
+      text-shadow: 0 0 12px var(--v-glow), 0 1px 6px rgba(0, 0, 0, 0.96), 0 0 2px rgba(0, 0, 0, 1);
+    }
+    .live-dot {
+      width: 6.5px;
+      height: 6.5px;
+      border-radius: 50%;
+      background: var(--v-p1);
+      box-shadow: 0 0 10px var(--v-p1), 0 0 18px var(--v-glow);
+      animation: pulse 1.3s ease-in-out infinite;
+    }
+    .stage.listening .live-dot {
+      background: var(--v-p3);
+      box-shadow: 0 0 12px var(--v-p3), 0 0 22px var(--v-p3);
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50% { transform: scale(1.5); opacity: 0.45; }
+    }
+
+    /* Subtle hover-only quick theme switcher dots (invisible at rest so design stays 100% pure!) */
+    .style-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-left: 6px;
+      padding-left: 8px;
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+      opacity: 0.0;
+      max-width: 0;
+      overflow: hidden;
+      transition: opacity 0.22s ease, max-width 0.28s ease;
+    }
+    .hologram-shell:hover .style-pills {
+      opacity: 0.92;
+      max-width: 170px;
+    }
+    .sp-btn {
+      background: transparent;
+      border: none;
+      color: rgba(226, 242, 255, 0.65);
+      font-size: 10.5px;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 1px 5px;
+      border-radius: 99px;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .sp-btn:hover, .sp-btn.active {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    /* Holographic Visualizer Canvas */
+    .wave-wrap {
+      width: 100%;
+      max-width: 560px;
+      height: 82px;
+      position: relative;
+      cursor: pointer;
+      transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.style-orb .wave-wrap { height: 118px; max-width: 300px; }
+    body.style-minimal .wave-wrap { height: 34px; max-width: 420px; }
+    body.style-hacker .wave-wrap { height: 68px; max-width: 540px; }
+    #waveCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Frameless luminous typography input — razor sharp over any light/dark wallpaper */
+    .input-line {
+      width: 100%;
+      max-width: 580px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #voiceInput {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      text-align: center;
+      font-family: inherit;
+      font-size: var(--v-font-px);
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      color: #ffffff;
+      caret-color: var(--v-p1);
+      text-shadow: 0 0 14px var(--v-glow), 0 2px 9px rgba(0, 0, 0, 0.96), 0 0 2px rgba(0, 0, 0, 1);
+      padding: 2px 12px;
+    }
+    body.style-minimal #voiceInput { font-size: calc(var(--v-font-px) - 1px); font-weight: 560; }
+    body.style-hacker #voiceInput { font-size: calc(var(--v-font-px) - 1px); letter-spacing: 0.04em; }
+    #voiceInput::placeholder {
+      color: rgba(224, 242, 254, 0.52);
+      font-weight: 450;
+      font-size: calc(var(--v-font-px) - 2px);
+    }
+
+    /* Kinetic Holographic Response Stream — FULL multi-line wrap, NEVER truncates with "..."! */
+    .hacker-feed {
+      width: 100%;
+      max-width: 580px;
+      min-height: 22px;
+      max-height: 150px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    .hacker-feed::-webkit-scrollbar { display: none; }
+    .hf-line {
+      font-family: "Cascadia Code", "Segoe UI Variable", "Microsoft YaHei UI", monospace;
+      font-size: var(--v-reply-px);
+      font-weight: 580;
+      line-height: 1.5;
+      letter-spacing: 0.02em;
+      color: rgba(236, 250, 255, 0.97);
+      text-shadow: 0 0 12px var(--v-glow), 0 1px 7px rgba(0, 0, 0, 0.98), 0 0 2px rgba(0, 0, 0, 1);
+      text-align: center;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: normal;
+      word-break: break-word;
+      max-width: 550px;
+      padding: 1px 8px;
+      background: transparent;
+    }
+    .hf-line.live { opacity: 1; transform: translateY(0); }
+    .hf-line.old { opacity: 0.45; transform: translateY(-2px); font-size: calc(var(--v-reply-px) - 1px); background: transparent; }
+    .hf-line.accent { color: var(--v-p1); }
+    .hf-line.violet { color: #e9d5ff; text-shadow: 0 0 14px rgba(192, 132, 252, 0.78), 0 1px 6px rgba(0, 0, 0, 0.98); }
+    .hf-line.emerald { color: #a7f3d0; text-shadow: 0 0 14px rgba(52, 211, 153, 0.76), 0 1px 6px rgba(0, 0, 0, 0.98); }
+    .hf-line.amber { color: #fde68a; text-shadow: 0 0 14px rgba(251, 191, 36, 0.76), 0 1px 6px rgba(0, 0, 0, 0.98); }
+
+    /* Sleek Borderless Action Triggers */
+    .frameless-actions {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      margin-top: 4px;
+    }
+    .frameless-actions.show { display: flex; }
+    .fa-btn {
+      background: rgba(8, 16, 34, 0.56);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 660;
+      letter-spacing: 0.05em;
+      padding: 5px 16px;
+      transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+    .fa-btn.confirm {
+      color: var(--v-p1);
+      border-color: rgba(56, 232, 255, 0.35);
+      box-shadow: 0 0 16px var(--v-halo);
+    }
+    .fa-btn.cancel {
+      color: rgba(255, 172, 196, 0.94);
+      border-color: rgba(244, 114, 182, 0.28);
+    }
+    .fa-btn:hover { transform: scale(1.06); background: rgba(15, 26, 52, 0.78); }
+
+    /* Fullscreen FX canvas for Cyberpunk Particle Disintegration */
+    #fxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body class="style-prism">
+  <div class="stage entering" id="stage">
+    <div class="hologram-shell" id="holoShell">
+      <div class="live-whisper">
+        <span class="live-dot"></span>
+        <span id="statusLabel">赛博斯 · 正在聆听</span>
+        <div class="style-pills" id="stylePills" title="点击或语音切换样式">
+          <button class="sp-btn active" data-style="prism">极光</button>
+          <button class="sp-btn" data-style="orb">核心</button>
+          <button class="sp-btn" data-style="minimal">极简</button>
+          <button class="sp-btn" data-style="hacker">黑客</button>
+        </div>
+      </div>
+      <div class="prism-beam"></div>
+      <div class="wave-wrap" id="waveHit" title="点击开始 / 停止录音">
+        <canvas id="waveCanvas" width="760" height="140"></canvas>
+      </div>
+      <div class="input-line">
+        <input id="voiceInput" placeholder="请说..." autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="hacker-feed" id="hackerFeed"></div>
+      <div class="frameless-actions" id="actionRow">
+        <button class="fa-btn confirm" id="btnConfirm">✓ 确认执行</button>
+        <button class="fa-btn cancel" id="btnCancel">× 取消</button>
+      </div>
+    </div>
+  </div>
+  <canvas id="fxCanvas"></canvas>
+
+  <script>
+    const post = (type, extra = {}) => {
+      try { window.ipc.postMessage(JSON.stringify({ type, ...extra })); } catch (_) {}
+    };
+
+    const stage = document.getElementById('stage');
+    const statusLabel = document.getElementById('statusLabel');
+    const voiceInput = document.getElementById('voiceInput');
+    const hackerFeed = document.getElementById('hackerFeed');
+    const actionRow = document.getElementById('actionRow');
+    const waveCanvas = document.getElementById('waveCanvas');
+    const fxCanvas = document.getElementById('fxCanvas');
+    const wctx = waveCanvas.getContext('2d');
+    const fctx = fxCanvas.getContext('2d');
+
+    const ACCENT_PALETTES = {
+      cyan:    { p1: '#38e8ff', p2: '#818cf8', p3: '#f472b6', glow: 'rgba(56,232,255,0.58)', halo: 'rgba(56,232,255,0.18)' },
+      violet:  { p1: '#c084fc', p2: '#818cf8', p3: '#f472b6', glow: 'rgba(192,132,252,0.60)', halo: 'rgba(192,132,252,0.18)' },
+      rose:    { p1: '#fb7185', p2: '#f472b6', p3: '#fda4af', glow: 'rgba(244,114,182,0.62)', halo: 'rgba(244,114,182,0.18)' },
+      amber:   { p1: '#fbbf24', p2: '#fb923c', p3: '#fde68a', glow: 'rgba(251,191,36,0.58)', halo: 'rgba(251,191,36,0.18)' },
+      emerald: { p1: '#34d399', p2: '#2dd4bf', p3: '#a7f3d0', glow: 'rgba(52,211,153,0.58)', halo: 'rgba(52,211,153,0.18)' },
+      crimson: { p1: '#ff4d6d', p2: '#f97316', p3: '#fda4af', glow: 'rgba(255,77,109,0.62)', halo: 'rgba(255,77,109,0.18)' },
+    };
+
+    const GLYPHS = '01█▓▒░λ∆ΞΨ#$%<>/:+';
+    let currentStyle = 'prism';
+    let currentAccent = 'cyan';
+    let currentScalePct = 100;
+    let currentPal = ACCENT_PALETTES.cyan;
+    let assistantName = '赛博斯';
+
+    let isListening = false;
+    let isDissolving = false;
+    let micLevel = 0;
+    let smoothLevel = 0;
+    let micTone = 0.45;
+    let pendingPlan = null;
+    let history = [];
+    let reqSeq = 1000;
+    let dissolveTimer = 0;
+    let particles = [];
+    let phase = 0;
+    const bars = new Array(32).fill(0.08);
+
+    function applyVisualStyle(style, accent, scalePct, fontPx) {
+      const validStyles = ['prism', 'orb', 'minimal', 'hacker'];
+      if (style && validStyles.includes(style)) {
+        currentStyle = style;
+      }
+      if (accent && ACCENT_PALETTES[accent]) {
+        currentAccent = accent;
+      }
+      if (typeof scalePct === 'number' && scalePct >= 75 && scalePct <= 130) {
+        currentScalePct = scalePct;
+      }
+      currentPal = ACCENT_PALETTES[currentAccent] || ACCENT_PALETTES.cyan;
+      document.body.className = `style-${currentStyle}`;
+      const r = document.documentElement.style;
+      r.setProperty('--v-p1', currentPal.p1);
+      r.setProperty('--v-p2', currentPal.p2);
+      r.setProperty('--v-p3', currentPal.p3);
+      r.setProperty('--v-glow', currentPal.glow);
+      r.setProperty('--v-halo', currentPal.halo);
+      r.setProperty('--v-scale', (currentScalePct / 100).toFixed(2));
+      if (typeof fontPx === 'number' && fontPx >= 11 && fontPx <= 22) {
+        r.setProperty('--v-font-px', `${fontPx}px`);
+        r.setProperty('--v-reply-px', `${Math.max(10.5, fontPx - 2.5).toFixed(1)}px`);
+      }
+      document.querySelectorAll('.sp-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.style === currentStyle);
+      });
+      syncWaveCanvasSize();
+    }
+
+    function syncWaveCanvasSize() {
+      const rect = waveCanvas.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(240, Math.round((rect.width || 560) * dpr));
+      const h = Math.max(48, Math.round((rect.height || 82) * dpr));
+      if (waveCanvas.width !== w || waveCanvas.height !== h) {
+        waveCanvas.width = w;
+        waveCanvas.height = h;
+      }
+    }
+
+    function resizeFx() {
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+      syncWaveCanvasSize();
+    }
+    resizeFx();
+    window.addEventListener('resize', resizeFx);
+
+    document.getElementById('stylePills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.sp-btn');
+      if (!btn) return;
+      e.stopPropagation();
+      const st = btn.dataset.style;
+      applyVisualStyle(st, currentAccent, currentScalePct);
+      post('overlay_style_pick', { style: st });
+    });
+
+    function pushHackerFeed(text, cls = 'accent') {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      Array.from(hackerFeed.children).forEach((el, idx, arr) => {
+        if (idx < arr.length - 1) el.classList.add('old');
+      });
+      const div = document.createElement('div');
+      div.className = `hf-line ${cls}`;
+      hackerFeed.appendChild(div);
+      while (hackerFeed.children.length > 3) hackerFeed.firstElementChild.remove();
+      requestAnimationFrame(() => div.classList.add('live'));
+
+      let step = 0;
+      const total = Math.max(6, Math.min(14, Math.ceil(clean.length / 2) + 4));
+      const t = setInterval(() => {
+        step += 1;
+        const locked = Math.floor((step / total) * clean.length);
+        let s = clean.slice(0, locked);
+        const rem = Math.min(3, clean.length - locked);
+        for (let i = 0; i < rem; i++) s += GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+        div.textContent = s;
+        if (step >= total) {
+          div.textContent = clean;
+          clearInterval(t);
+        }
+      }, 18);
+    }
+
+    function spawnCyberDisintegration() {
+      const w = fxCanvas.width;
+      const h = fxCanvas.height;
+      const cy = h * 0.48;
+      particles = [];
+      const colors = [currentPal.p1, currentPal.p2, currentPal.p3, '#34d399', '#e0f2fe'];
+      for (let i = 0; i < 88; i++) {
+        const px = w * 0.22 + Math.random() * w * 0.56;
+        const py = cy + (Math.random() - 0.5) * 96;
+        const angle = Math.atan2(py - cy, px - w * 0.5) + (Math.random() - 0.5) * 1.1;
+        const spd = 2.4 + Math.random() * 7.8;
+        particles.push({
+          x: px, y: py,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 1.1,
+          w: 2 + Math.random() * 12,
+          h: 1.5 + Math.random() * 3.0,
+          alpha: 0.94,
+          decay: 0.025 + Math.random() * 0.026,
+          color: colors[i % colors.length],
+          glyph: Math.random() < 0.32 ? GLYPHS[Math.floor(Math.random() * GLYPHS.length)] : '',
+        });
+      }
+    }
+
+    function triggerDissolveAndClose(returnFocus = true) {
+      if (isDissolving) return;
+      isDissolving = true;
+      isPreviewShown = false;
+      clearTimeout(dissolveTimer);
+      isListening = false;
+      stage.classList.remove('listening');
+      post('stop_voice_listen');
+      spawnCyberDisintegration();
+      kickOverlayFrame();
+      stage.classList.add('dissolving');
+      setTimeout(() => {
+        particles = [];
+        shockRings = [];
+        micLevel = 0;
+        smoothLevel = 0;
+        if (ovRafId) {
+          cancelAnimationFrame(ovRafId);
+          ovRafId = 0;
+        }
+        fctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        post('voice_overlay_closed', { return_focus: !!returnFocus });
+      }, 420);
+    }
+
+    function scheduleAutoDissolve(ms = 920) {
+      clearTimeout(dissolveTimer);
+      dissolveTimer = setTimeout(() => {
+        if (!pendingPlan && !isListening) {
+          triggerDissolveAndClose(true);
+        }
+      }, ms);
+    }
+
+    let shockRings = [];
+    let isPreviewShown = false;
+
+    function spawnHoloMaterializeFX() {
+      const w = fxCanvas.width;
+      const h = fxCanvas.height;
+      const cx = w * 0.5;
+      const cy = h * 0.48;
+      shockRings.push({ x: cx, y: cy, r: 16, maxR: Math.min(w, h) * 0.44, alpha: 0.72, color: currentPal.p1 });
+      shockRings.push({ x: cx, y: cy, r: 6, maxR: Math.min(w, h) * 0.32, alpha: 0.52, color: currentPal.p2 });
+      const colors = [currentPal.p1, currentPal.p2, currentPal.p3];
+      for (let i = 0; i < 26; i++) {
+        const ang = (i / 26) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+        const spd = 1.8 + Math.random() * 4.2;
+        particles.push({
+          x: cx + Math.cos(ang) * 14,
+          y: cy + Math.sin(ang) * 8,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd * 0.48,
+          w: 2 + Math.random() * 5,
+          h: 1.5 + Math.random() * 2,
+          alpha: 0.78,
+          decay: 0.032 + Math.random() * 0.02,
+          color: colors[i % colors.length],
+          glyph: '',
+        });
+      }
+    }
+
+    function playSilkyHoloEntrance() {
+      stage.classList.remove('dissolving');
+      stage.classList.add('entering');
+      void stage.offsetWidth;
+      spawnHoloMaterializeFX();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          stage.classList.remove('entering');
+        });
+      });
+    }
+
+    function isInstantDismissText(raw) {
+      const t = String(raw || '').trim();
+      if (!t || t.length > 18 || /闹钟|微信|音乐|浏览器|游戏|悬浮|播报|电脑|窗口|任务栏/.test(t)) return false;
+      const bare = t
+        .replace(/[\s，。！？、,.!?~～…吧呀啊咯啦呢嘛了哈喔哦]+/g, '')
+        .toLowerCase()
+        .replace(/赛博斯|赛博士|塞博斯|cyberus/g, '')
+        .replace(assistantName.toLowerCase(), '');
+      if (!bare || bare.length > 14) return false;
+      return /^(退下|下去|退散|消散|退出|行|没事|没啥事|不用|算|取消|关闭语音|收起语音|退出语音|拜拜|再见|撤退|先这样|就这样)$/.test(bare)
+        || /(没事|没啥事|退下|不用了|算了|先这样|就这样|散了|关闭语音|收起语音|退出语音)/.test(bare)
+        || bare.endsWith('退出')
+        || bare.endsWith('退下')
+        || bare.endsWith('关掉');
+    }
+
+    function submitUtterance(raw) {
+      const txt = String(raw || '').trim();
+      if (!txt) return;
+      clearTimeout(dissolveTimer);
+      isListening = false;
+      stage.classList.remove('listening');
+      post('stop_voice_listen');
+      voiceInput.value = txt;
+
+      const norm = txt.replace(/[\s，。！？、,.!?~～…]+/g, '').toLowerCase();
+      // Instant 0ms voice dismiss ("退下吧赛博斯", "没事，退出吧", "退下", "退出", "不用了")
+      if (isInstantDismissText(txt)) {
+        statusLabel.textContent = `${assistantName} · 已收起`;
+        triggerDissolveAndClose(true);
+        return;
+      }
+      if (pendingPlan) {
+        if (/^(确认|确定|确认执行|执行|好的|好|行|可以|开始|是的|对|yes|ok|confirm)/.test(norm)) {
+          confirmCurrentPlan();
+          return;
+        }
+        if (/^(取消|算了|不要|不用|停止|cancel|no)/.test(norm)) {
+          pendingPlan = null;
+          actionRow.classList.remove('show');
+          pushHackerFeed('已取消操作', 'amber');
+          scheduleAutoDissolve(480);
+          return;
+        }
+      }
+
+      statusLabel.textContent = `${assistantName} · 神经链路解析中`;
+      pushHackerFeed(`» ${txt}`, 'accent');
+      history.push({ role: 'user', content: txt });
+      if (history.length > 14) history = history.slice(-14);
+      reqSeq += 1;
+      post('overlay_ai_plan', {
+        text: txt,
+        req_id: reqSeq,
+        history,
+      });
+    }
+
+    function confirmCurrentPlan() {
+      if (!pendingPlan) return;
+      const plan = pendingPlan;
+      pendingPlan = null;
+      actionRow.classList.remove('show');
+      statusLabel.textContent = '已确认 · 后台极速执行中';
+      pushHackerFeed(`⚡ 执行 · ${(plan.plan_steps || []).map(s => s.label).join(' + ')}`, 'emerald');
+      post('overlay_ai_execute', {
+        steps: plan.plan_steps || [],
+        task_title: voiceInput.value.trim() || (plan.plan_steps?.[0]?.label || '语音指令'),
+        already_spoke: false,
+      });
+      scheduleAutoDissolve(820);
+    }
+
+    document.getElementById('btnConfirm').addEventListener('click', confirmCurrentPlan);
+    document.getElementById('btnCancel').addEventListener('click', () => {
+      pendingPlan = null;
+      actionRow.classList.remove('show');
+      triggerDissolveAndClose(true);
+    });
+
+    document.getElementById('waveHit').addEventListener('click', () => {
+      if (isDissolving) return;
+      if (isListening) {
+        isListening = false;
+        stage.classList.remove('listening');
+        post('stop_voice_listen');
+        if (voiceInput.value.trim()) submitUtterance(voiceInput.value);
+      } else {
+        clearTimeout(dissolveTimer);
+        isListening = true;
+        stage.classList.add('listening');
+        statusLabel.textContent = `${assistantName} · 正在聆听（说完自动执行）`;
+        post('start_voice_listen');
+      }
+    });
+
+    voiceInput.addEventListener('input', () => clearTimeout(dissolveTimer));
+    voiceInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitUtterance(voiceInput.value);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        triggerDissolveAndClose(true);
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') triggerDissolveAndClose(true);
+    });
+
+    // ==================== 4 HOLOGRAPHIC VISUALIZER RENDERERS ====================
+    function drawPrism(w, h) {
+      const cy = h * 0.5;
+      // Strictly sound-reactive: completely calm, flat horizon when silent; waves strictly with real voice!
+      const activeAudio = smoothLevel >= 0.015;
+      const amp = activeAudio ? (Math.min(1, smoothLevel) * h * 0.42) : 0;
+      // Soft ambient horizon glow
+      const bgGrad = wctx.createRadialGradient(w * 0.5, cy, 4, w * 0.5, cy, w * 0.42);
+      bgGrad.addColorStop(0, currentPal.halo);
+      bgGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      wctx.fillStyle = bgGrad;
+      wctx.fillRect(0, 0, w, h);
+
+      const ribbons = [
+        { color: currentPal.p1, width: 2.8, freq: 0.015, speed: 1.0, scale: 1.0, alpha: 0.96, blur: 16 },
+        { color: currentPal.p2, width: 2.1, freq: 0.021, speed: -1.3, scale: 0.74, alpha: activeAudio ? 0.84 : 0.42, blur: 12 },
+        { color: currentPal.p3, width: 1.5, freq: 0.029, speed: 1.65, scale: 0.50, alpha: activeAudio ? 0.74 : 0.25, blur: 10 },
+      ];
+      for (const r of ribbons) {
+        wctx.save();
+        wctx.globalAlpha = r.alpha;
+        wctx.beginPath();
+        wctx.strokeStyle = r.color;
+        wctx.lineWidth = r.width;
+        wctx.shadowColor = r.color;
+        wctx.shadowBlur = r.blur;
+        if (!activeAudio) {
+          wctx.moveTo(w * 0.12, cy);
+          wctx.lineTo(w * 0.88, cy);
+        } else {
+          for (let x = 0; x <= w; x += 3) {
+            const n = x / w;
+            const env = Math.pow(Math.sin(n * Math.PI), 1.8);
+            const y = cy
+              + Math.sin(x * r.freq + phase * r.speed) * amp * r.scale * env
+              + Math.cos(x * r.freq * 1.85 - phase * r.speed * 0.75 + micTone * 2) * amp * 0.32 * r.scale * env;
+            if (x === 0) wctx.moveTo(x, y); else wctx.lineTo(x, y);
+          }
+        }
+        wctx.stroke();
+        wctx.restore();
+      }
+      // Mirror faint reflection filament
+      wctx.save();
+      wctx.globalAlpha = 0.28;
+      wctx.strokeStyle = '#ffffff';
+      wctx.lineWidth = 1.0;
+      wctx.beginPath();
+      wctx.moveTo(w * 0.14, cy);
+      wctx.lineTo(w * 0.86, cy);
+      wctx.stroke();
+      wctx.restore();
+    }
+
+    function drawOrb(w, h) {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const baseR = Math.min(w, h) * 0.25;
+      const activeAudio = smoothLevel >= 0.015;
+      const pulseR = baseR * (1 + (activeAudio ? smoothLevel * 0.38 : 0));
+
+      // Outer atmospheric corona
+      const aura = wctx.createRadialGradient(cx, cy, pulseR * 0.2, cx, cy, pulseR * 2.15);
+      aura.addColorStop(0, currentPal.p1);
+      aura.addColorStop(0.32, currentPal.halo);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      wctx.save();
+      wctx.globalAlpha = activeAudio ? Math.min(0.92, 0.55 + smoothLevel * 0.4) : 0.44;
+      wctx.fillStyle = aura;
+      wctx.beginPath();
+      wctx.arc(cx, cy, pulseR * 2.15, 0, Math.PI * 2);
+      wctx.fill();
+      wctx.restore();
+
+      // Rotating J.A.R.V.I.S. segmented telemetry rings (rotates strictly on real voice!)
+      const rings = [
+        { r: pulseR * 1.48, rot: phase * 0.45, color: currentPal.p1, width: 1.6, segs: 3 },
+        { r: pulseR * 1.24, rot: -phase * 0.72, color: currentPal.p2, width: 2.0, segs: 4 },
+        { r: pulseR * 1.02, rot: phase * 1.1, color: currentPal.p3, width: 1.4, segs: 5 },
+      ];
+      for (const rg of rings) {
+        wctx.save();
+        wctx.strokeStyle = rg.color;
+        wctx.lineWidth = rg.width;
+        wctx.shadowColor = rg.color;
+        wctx.shadowBlur = 12;
+        const span = (Math.PI * 2) / rg.segs;
+        for (let i = 0; i < rg.segs; i++) {
+          const a0 = rg.rot + i * span + 0.14;
+          const a1 = a0 + span * 0.62;
+          wctx.beginPath();
+          wctx.arc(cx, cy, rg.r, a0, a1);
+          wctx.stroke();
+        }
+        wctx.restore();
+      }
+
+      // Liquid luminous plasma core
+      const coreG = wctx.createRadialGradient(cx - pulseR * 0.22, cy - pulseR * 0.22, 2, cx, cy, pulseR * 0.86);
+      coreG.addColorStop(0, '#ffffff');
+      coreG.addColorStop(0.38, currentPal.p1);
+      coreG.addColorStop(0.78, currentPal.p2);
+      coreG.addColorStop(1, 'rgba(8,14,32,0.15)');
+      wctx.save();
+      wctx.fillStyle = coreG;
+      wctx.shadowColor = currentPal.p1;
+      wctx.shadowBlur = 22;
+      wctx.beginPath();
+      wctx.arc(cx, cy, pulseR * 0.78, 0, Math.PI * 2);
+      wctx.fill();
+      wctx.restore();
+    }
+
+    function drawMinimal(w, h) {
+      const cy = h * 0.5;
+      const activeAudio = smoothLevel >= 0.015;
+      const spread = (activeAudio ? 0.34 + smoothLevel * 0.48 : 0.28) * w;
+      const thick = activeAudio ? (3.0 + smoothLevel * 7.8) : 2.4;
+      const g = wctx.createLinearGradient(w * 0.5 - spread, cy, w * 0.5 + spread, cy);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.22, currentPal.p1);
+      g.addColorStop(0.50, '#ffffff');
+      g.addColorStop(0.78, currentPal.p3);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      wctx.save();
+      wctx.strokeStyle = g;
+      wctx.lineCap = 'round';
+      wctx.lineWidth = thick;
+      wctx.shadowColor = currentPal.p1;
+      wctx.shadowBlur = 18;
+      wctx.beginPath();
+      if (!activeAudio) {
+        wctx.moveTo(w * 0.5 - spread, cy);
+        wctx.lineTo(w * 0.5 + spread, cy);
+      } else {
+        for (let x = w * 0.5 - spread; x <= w * 0.5 + spread; x += 4) {
+          const t = (x - (w * 0.5 - spread)) / (spread * 2);
+          const env = Math.sin(t * Math.PI);
+          const y = cy + Math.sin(t * 10 + phase * 0.85) * (smoothLevel * 10.5) * env;
+          if (x === w * 0.5 - spread) wctx.moveTo(x, y); else wctx.lineTo(x, y);
+        }
+      }
+      wctx.stroke();
+      wctx.restore();
+    }
+
+    function drawHacker(w, h) {
+      const cy = h * 0.5;
+      const n = bars.length;
+      const padX = w * 0.08;
+      const availW = w - padX * 2;
+      const step = availW / n;
+      const bw = Math.max(3, step * 0.52);
+      const activeAudio = smoothLevel >= 0.015;
+
+      for (let i = 0; i < n; i++) {
+        const dist = Math.abs((i - (n - 1) / 2) / (n / 2));
+        const env = Math.max(0.15, 1 - dist * dist * 0.85);
+        const target = activeAudio
+          ? Math.min(1, smoothLevel * env * (0.62 + 0.38 * Math.abs(Math.sin(phase * 1.0 + i * 0.42))))
+          : 0.03;
+        bars[i] += (target - bars[i]) * 0.15;
+        const bh = Math.max(3, bars[i] * h * 0.80);
+        const x = padX + i * step + (step - bw) * 0.5;
+        const col = i % 3 === 0 ? currentPal.p1 : i % 3 === 1 ? currentPal.p2 : currentPal.p3;
+        wctx.save();
+        wctx.fillStyle = col;
+        wctx.shadowColor = col;
+        wctx.shadowBlur = activeAudio ? 10 : 5;
+        wctx.fillRect(x, cy - bh * 0.5, bw, bh);
+        wctx.restore();
+      }
+    }
+
+    let ovRafId = 0;
+    let lastOvFrameTs = 0;
+    function kickOverlayFrame() {
+      if (!ovRafId) {
+        ovRafId = requestAnimationFrame(frame);
+      }
+    }
+
+    function frame(nowTs = 0) {
+      ovRafId = 0;
+      if (nowTs && lastOvFrameTs && (nowTs - lastOvFrameTs) < 15.0) {
+        ovRafId = requestAnimationFrame(frame);
+        return;
+      }
+      lastOvFrameTs = nowTs;
+      const lerpRate = micLevel > smoothLevel ? 0.15 : 0.09;
+      smoothLevel += (micLevel - smoothLevel) * lerpRate;
+      micLevel *= 0.92;
+      if (micLevel < 0.004) micLevel = 0;
+      if (smoothLevel < 0.004) smoothLevel = 0;
+      // Calm, fluid wave speed strictly proportional to real voice energy!
+      if (smoothLevel >= 0.015) {
+        phase += 0.032 + smoothLevel * 0.052;
+      }
+
+      const w = waveCanvas.width;
+      const h = waveCanvas.height;
+      wctx.clearRect(0, 0, w, h);
+
+      if (currentStyle === 'orb') drawOrb(w, h);
+      else if (currentStyle === 'minimal') drawMinimal(w, h);
+      else if (currentStyle === 'hacker') drawHacker(w, h);
+      else drawPrism(w, h);
+
+      if (particles.length > 0 || shockRings.length > 0) {
+        fctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        for (let i = shockRings.length - 1; i >= 0; i--) {
+          const rg = shockRings[i];
+          rg.r += (rg.maxR - rg.r) * 0.16 + 2.4;
+          rg.alpha *= 0.89;
+          if (rg.alpha < 0.02 || rg.r >= rg.maxR) {
+            shockRings.splice(i, 1);
+            continue;
+          }
+          fctx.save();
+          fctx.globalAlpha = rg.alpha;
+          fctx.strokeStyle = rg.color;
+          fctx.lineWidth = 1.8;
+          fctx.shadowColor = rg.color;
+          fctx.shadowBlur = 14;
+          fctx.beginPath();
+          fctx.ellipse(rg.x, rg.y, rg.r, rg.r * 0.34, 0, 0, Math.PI * 2);
+          fctx.stroke();
+          fctx.restore();
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.96;
+          p.vy = p.vy * 0.96 - 0.06;
+          p.alpha -= p.decay;
+          if (p.alpha <= 0) { particles.splice(i, 1); continue; }
+          fctx.save();
+          fctx.globalAlpha = p.alpha;
+          fctx.fillStyle = p.color;
+          fctx.shadowColor = p.color;
+          fctx.shadowBlur = 10;
+          if (p.glyph) {
+            fctx.font = '700 12px "Cascadia Code", monospace';
+            fctx.fillText(p.glyph, p.x, p.y);
+          } else {
+            fctx.fillRect(p.x, p.y, p.w, p.h);
+          }
+          fctx.restore();
+        }
+      }
+
+      if (micLevel > 0 || smoothLevel > 0 || particles.length > 0 || shockRings.length > 0) {
+        ovRafId = requestAnimationFrame(frame);
+      }
+    }
+    kickOverlayFrame();
+
+    window.__onOverlayEvent = (msg) => {
+      if (!msg || !msg.type) return;
+      kickOverlayFrame();
+      if (msg.type === 'overlay_style') {
+        applyVisualStyle(msg.style, msg.accent, msg.scale_pct, msg.font_px);
+        return;
+      }
+      if (msg.type === 'overlay_wake_preview') {
+        clearTimeout(dissolveTimer);
+        isDissolving = false;
+        pendingPlan = null;
+        actionRow.classList.remove('show');
+        hackerFeed.innerHTML = '';
+        voiceInput.value = '';
+        particles = [];
+        shockRings = [];
+        fctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        if (msg.style || msg.accent || msg.scale_pct || msg.font_px) {
+          applyVisualStyle(msg.style, msg.accent, msg.scale_pct, msg.font_px);
+        }
+        isListening = true;
+        stage.classList.add('listening');
+        assistantName = String(msg.assistant_name || '赛博斯');
+        statusLabel.textContent = `${assistantName} · 在呢，请讲...`;
+        if (!isPreviewShown) {
+          isPreviewShown = true;
+          playSilkyHoloEntrance();
+        }
+        return;
+      }
+      if (msg.type === 'overlay_open') {
+        const alreadyVisible = isPreviewShown && !isDissolving;
+        isPreviewShown = false;
+        clearTimeout(dissolveTimer);
+        isDissolving = false;
+        pendingPlan = null;
+        actionRow.classList.remove('show');
+        hackerFeed.innerHTML = '';
+        voiceInput.value = '';
+        if (!alreadyVisible) {
+          particles = [];
+          shockRings = [];
+          fctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        }
+        if (msg.style || msg.accent || msg.scale_pct || msg.font_px) {
+          applyVisualStyle(msg.style, msg.accent, msg.scale_pct, msg.font_px);
+        }
+        isListening = true;
+        stage.classList.add('listening');
+        assistantName = String(msg.assistant_name || '赛博斯');
+        const greet = String(msg.greeting || '').trim();
+        statusLabel.textContent = greet ? `${greet} · 请说` : `${assistantName} · 正在聆听（说完自动执行）`;
+        if (!alreadyVisible) {
+          playSilkyHoloEntrance();
+        }
+      } else if (msg.type === 'voice_event') {
+        const ev = msg.event || {};
+        if (ev.ev === 'level') {
+          micLevel = Math.min(1, Math.pow((Number(ev.v) || 0) / 68, 0.72));
+          if (typeof ev.t === 'number') micTone = Math.min(1, ev.t / 100);
+        } else if (ev.ev === 'partial' && ev.text) {
+          voiceInput.value = ev.text;
+          if (isInstantDismissText(ev.text)) {
+            triggerDissolveAndClose(true);
+            return;
+          }
+          statusLabel.textContent = `${assistantName} · 实时转写中`;
+        } else if (ev.ev === 'interim' && ev.text) {
+          if (!voiceInput.value) statusLabel.textContent = `${assistantName} · ${ev.text}`;
+        } else if (ev.ev === 'final' && ev.text) {
+          voiceInput.value = ev.text;
+          submitUtterance(ev.text);
+        } else if (ev.ev === 'timeout') {
+          isListening = false;
+          stage.classList.remove('listening');
+          if (!voiceInput.value.trim()) {
+            statusLabel.textContent = '环境静默 · 正在粒子收起';
+            scheduleAutoDissolve(500);
+          }
+        }
+      } else if (msg.type === 'ai_plan_result') {
+        if (!msg.ok) {
+          pushHackerFeed(`⚠ ${msg.error || '规划失败'}`, 'amber');
+          scheduleAutoDissolve(1800);
+          return;
+        }
+        const plan = msg.plan || {};
+        const steps = plan.plan_steps || [];
+        const speech = (plan.reply_speech || '').trim();
+        if (speech) {
+          pushHackerFeed(speech, 'emerald');
+          history.push({ role: 'assistant', content: speech });
+        }
+        if (steps.length > 0 && plan.auto_execute) {
+          statusLabel.textContent = '已派发执行 · 即将粒子消散';
+          post('overlay_ai_execute', {
+            steps,
+            task_title: (plan.corrected_input || voiceInput.value || steps[0].label || '').trim(),
+            already_spoke: !!speech,
+            reply_speech: speech,
+          });
+          // Keep style preview visible slightly longer if user just changed voice style!
+          const isStyleChange = steps.some(s => s.tool === 'update_voice_style');
+          scheduleAutoDissolve(isStyleChange ? 2600 : 920);
+        } else if (steps.length > 0) {
+          pendingPlan = plan;
+          statusLabel.textContent = '等待确认 · 说「确认」或点击下方';
+          pushHackerFeed(steps.map((s, i) => `${i + 1}. ${s.label}`).join(' · '), 'violet');
+          actionRow.classList.add('show');
+          isListening = true;
+          stage.classList.add('listening');
+          post('start_voice_listen');
+        } else {
+          const toneBadgeMap = {
+            yujie_sweet: '磁性御姐模式 · 有新事喊「再帮我 / 还有一个事」',
+            maid_master: '软萌机娘模式 · 有新事喊「再帮我 / 还有一个事」',
+            bro_funny: '东北老铁模式 · 有新事喊「再帮我 / 还有一个事」',
+            gentle_heal: '温柔治愈模式 · 有新事喊「再帮我 / 还有一个事」',
+            chuuni_mech: '热血副官模式 · 有新事喊「再帮我 / 还有一个事」',
+            formal_pro: '首席顾问模式 · 有新事喊「再帮我 / 还有一个事」',
+          };
+          statusLabel.textContent = toneBadgeMap[plan.tone_style] || '已收到 · 有新事说「再帮我 / 还有一个事」';
+          const readMs = Math.max(2600, Math.min(5400, speech.length * 120 + 1400));
+          scheduleAutoDissolve(readMs);
+        }
+      } else if (msg.type === 'ai_stream_line') {
+        if (!isDissolving) {
+          const cls = /cua/i.test(msg.tag) ? 'amber' : /agy|agent/i.test(msg.tag) ? 'violet' : 'accent';
+          pushHackerFeed(msg.line || '', cls);
+        }
+      } else if (msg.type === 'overlay_wake_command') {
+        const alreadyVisible = isPreviewShown && !isDissolving;
+        isPreviewShown = false;
+        clearTimeout(dissolveTimer);
+        isDissolving = false;
+        pendingPlan = null;
+        actionRow.classList.remove('show');
+        hackerFeed.innerHTML = '';
+        if (!alreadyVisible) {
+          particles = [];
+          shockRings = [];
+          fctx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        }
+        if (msg.style || msg.accent || msg.scale_pct || msg.font_px) {
+          applyVisualStyle(msg.style, msg.accent, msg.scale_pct, msg.font_px);
+        }
+        if (!alreadyVisible) {
+          playSilkyHoloEntrance();
+        }
+        const cmd = String(msg.command || '').trim();
+        if (cmd) submitUtterance(cmd);
+      } else if (msg.type === 'force_dissolve') {
+        isPreviewShown = false;
+        triggerDissolveAndClose(msg.return_focus !== false);
+      }
+    };
+  </script>
+</body>
+</html>

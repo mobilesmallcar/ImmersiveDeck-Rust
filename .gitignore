@@ -1,0 +1,47 @@
+# Rust & Packaging Build Artifacts
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+*.exp
+*.lib
+
+# Local Machine Toolchain Overrides (never commit machine-specific linkers)
+/.cargo/config.toml
+/scripts/lld-wrap.cmd
+/scripts/lld-wrap.cjs
+
+# Python Bytecode & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Local Offline Model Weights & User Runtime Data
+/models/
+/creator_projects/
+/jianying_drafts_out/
+*.onnx
+
+# Personal Secrets, Runtime Configs & Backups (stored in %LOCALAPPDATA%\ImmersiveDeck in production)
+*_secret.json
+ai_secret.json
+tts_secret.json
+gemini_secret.json
+config.json
+alarms.json
+favorite_songs.json
+*.bak
+*.log
+*.flag
+
+# Editor, OS & Scratch Files
+.vscode/
+.idea/
+.superpowers/
+/docs/superpowers/
+HANDOFF_CONTEXT.md
+Thumbs.db
+.DS_Store

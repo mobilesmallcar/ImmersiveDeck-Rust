@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ImmersiveDeck Pin</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden;
+    background: transparent;
+    font-family: "Segoe UI Variable Display", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  }
+  #pinWrap {
+    position: fixed; inset: 4px; border-radius: 10px; overflow: hidden;
+    border: 1.5px solid rgba(94, 242, 255, 0.72);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 16px rgba(56, 189, 248, 0.28);
+    background: #060912; cursor: move;
+    transition: opacity 140ms ease, border-color 140ms ease;
+  }
+  #pinWrap.ghost { opacity: 0.52; }
+  #pinImg {
+    display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+  }
+  #pinHud {
+    position: absolute; top: 8px; right: 8px;
+    display: flex; align-items: center; gap: 4px; padding: 4px 6px;
+    border-radius: 11px;
+    background: rgba(9, 14, 28, 0.82); backdrop-filter: blur(18px);
+    border: 1px solid rgba(125, 211, 252, 0.34);
+    opacity: 0; transform: translateY(-3px);
+    transition: opacity 130ms ease, transform 130ms ease;
+    cursor: default;
+  }
+  #pinWrap:hover #pinHud { opacity: 1; transform: translateY(0); }
+  .pbtn {
+    height: 24px; padding: 0 8px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: #dff4ff; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .pbtn:hover { background: rgba(125, 211, 252, 0.22); border-color: rgba(125, 211, 252, 0.38); }
+  .pbtn.close { width: 24px; padding: 0; border-radius: 999px; font-size: 14px; }
+  .pbtn.close:hover { background: rgba(244, 63, 94, 0.34); border-color: rgba(251, 113, 133, 0.55); }
+  #scaleTag {
+    position: absolute; left: 8px; bottom: 8px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: rgba(9, 14, 28, 0.78); border: 1px solid rgba(125, 211, 252, 0.3);
+    color: #b8ecff; opacity: 0; pointer-events: none; transition: opacity 180ms ease;
+  }
+  #scaleTag.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="pinWrap">
+  <img id="pinImg" alt="" />
+  <div id="pinHud">
+    <button class="pbtn" id="pCopy" title="复制 (Ctrl+C)">复制</button>
+    <button class="pbtn" id="pGhost" title="半透明">透明</button>
+    <button class="pbtn" id="pSave" title="保存 PNG">保存</button>
+    <button class="pbtn close" id="pClose" title="关闭 (ESC / 双击)">×</button>
+  </div>
+  <div id="scaleTag">100%</div>
+</div>
+<script>
+(() => {
+  const post = (type, payload = {}) => {
+    try { window.ipc.postMessage(JSON.stringify({ type, ...payload })); } catch (_) {}
+  };
+  const wrap = document.getElementById('pinWrap');
+  const img = document.getElementById('pinImg');
+  const tag = document.getElementById('scaleTag');
+  let scale = 1.0;
+
+  window.__setPinImage = (url) => { img.src = url; };
+
+  wrap.addEventListener('mousedown', (e) => {
+    if (e.target.closest('#pinHud')) return;
+    if (e.button === 0) post('pin_drag');
+    else if (e.button === 2) post('pin_close');
+  });
+  wrap.addEventListener('dblclick', (e) => {
+    if (e.target.closest('#pinHud')) return;
+    post('pin_close');
+  });
+  wrap.addEventListener('contextmenu', (e) => e.preventDefault());
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    scale = Math.max(0.35, Math.min(3.0, Math.round((scale + delta) * 100) / 100));
+    tag.textContent = Math.round(scale * 100) + '%';
+    tag.classList.add('show');
+    clearTimeout(tag._t);
+    tag._t = setTimeout(() => tag.classList.remove('show'), 900);
+    post('pin_scale', { scale });
+  }, { passive: false });
+
+  document.getElementById('pCopy').addEventListener('click', (e) => { e.stopPropagation(); post('pin_copy'); });
+  document.getElementById('pSave').addEventListener('click', (e) => { e.stopPropagation(); post('pin_save'); });
+  document.getElementById('pClose').addEventListener('click', (e) => { e.stopPropagation(); post('pin_close'); });
+  document.getElementById('pGhost').addEventListener('click', (e) => {
+    e.stopPropagation();
+    wrap.classList.toggle('ghost');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') post('pin_close');
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') post('pin_copy');
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') post('pin_save');
+  });
+})();
+</script>
+</body>
+</html>

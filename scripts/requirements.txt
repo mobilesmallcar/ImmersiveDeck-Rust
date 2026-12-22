@@ -1,0 +1,17 @@
+# ImmersiveDeck Companion Workers (Offline Voice ASR + Neural TTS + SMTC Music Lyrics)
+# Note: ImmersiveDeck.exe + deck-alttab.exe run 100% natively without Python!
+# Install these companion packages only if you want offline "Cyberus" voice wake/TTS:
+#   python -m pip install -r scripts/requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+sherpa-onnx>=1.10.0
+sounddevice>=0.4.6
+numpy>=1.24.0
+edge-tts>=6.1.12
+pypinyin>=0.50.0
+winsdk>=1.0.0b10; sys_platform == "win32"
+
+# Optional extras (uncomment only if using GUI automation or Jianying Pro draft generation):
+# pyautogui>=0.9.54
+# pyperclip>=1.8.2
+# uiautomation>=2.0.20
+# pyJianYingDraft>=0.2.5
+# yt-dlp>=2025.1.0

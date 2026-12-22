@@ -1,0 +1,2122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ImmersiveDeck</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- Living 4K Backdrop -->
+  <div class="backdrop-layer">
+    <div class="bg-gradient" id="bgGradient"></div>
+    <div class="bg-orb bg-orb-1" id="bgOrb1"></div>
+    <div class="bg-orb bg-orb-2" id="bgOrb2"></div>
+    <div class="bg-orb bg-orb-3" id="bgOrb3"></div>
+    <img class="bg-media-img" id="bgMediaImg" alt="" />
+    <video class="bg-media-video" id="bgMediaVideo" muted loop playsinline></video>
+    <iframe class="bg-media-web hidden" id="bgMediaWeb" sandbox="allow-scripts allow-same-origin"></iframe>
+    <div class="bg-vignette"></div>
+  </div>
+
+  <!-- Right Ambient Showcase Card -->
+  <div class="hero-showcase" id="heroShowcase">
+    <img class="hero-showcase-img hidden" id="showcaseImg" alt="" />
+    <img class="hero-showcase-icon hidden" id="showcaseIcon" alt="" />
+    <div class="hero-showcase-glyph" id="showcaseGlyph">DECK</div>
+    <div class="hero-showcase-badge"><span class="live-dot"></span><span id="showcaseBadge">沉浸大屏</span></div>
+  </div>
+
+  <!-- Main Stage -->
+  <div class="stage-root">
+    <div class="top-hud">
+      <div class="top-hud-left">
+        <div class="home-desktop-bar" id="homeDesktopBar"></div>
+        <button class="hud-ai-studio-pill" id="btnAiStudioToggle" title="打开 / 返回 AI 工坊（Gemini 语言创作 · Nano Banana · 语音配音 · 反重力炮塔）">
+          <span class="hasp-spark">✦</span>
+          <span id="btnAiStudioLabel">AI 工坊</span>
+        </button>
+        <div class="cat-bar" id="catBar"></div>
+      </div>
+      <div class="hud-actions">
+        <button class="hud-icon-btn hidden" id="btnToggleHomeView" title="切换壁纸首页 / 应用大厅">✦</button>
+        <button class="hud-search-pill" id="btnTopSearch" title="主舱全域搜索 (Win 开关 / Win+Q / Ctrl+K)">
+          <span class="hsp-ico">⌕</span>
+          <kbd class="hsp-kbd">Win</kbd>
+        </button>
+        <div class="hud-sys-capsule" id="hudSysCapsule">
+          <button class="hud-vpn-pill" id="vpnHudPill" title="系统 VPN 中枢 (Mihomo / Clash Verge) · 点击切换节点与模式">
+            <span class="vpn-dot" id="vpnHudDot"></span>
+            <span id="vpnHudLabel">VPN</span>
+          </button>
+          <span class="hud-sys-sep"></span>
+          <button class="hud-disp-pill" id="hudDispPill" title="当前分辨率与刷新率 · 点击直达显示器快捷设置">
+            <span id="hudDispLabel">--</span>
+          </button>
+          <span class="hud-sys-sep"></span>
+          <button class="hud-ime-pill is-zh" id="imePill" title="点击一键切换中/英文输入法">
+            <span class="ime-dot"></span>
+            <span id="imeLabel">中</span>
+          </button>
+          <span class="hud-sys-sep"></span>
+          <span class="hud-bat-pill hidden" id="batteryPill" title="电池电量">
+            <span id="batteryIcon">⚡</span>
+            <span id="batteryPct">100%</span>
+          </span>
+          <span class="hud-clock" id="hudClock">00:00</span>
+        </div>
+        <div class="hud-tray-strip hidden" id="hudTrayStrip" aria-label="后台托盘驻留应用"></div>
+        <button type="button" class="hud-icon-btn hud-tools-trigger" id="btnHudTools"
+          aria-haspopup="menu" aria-expanded="false"
+          commandfor="hudToolsPopover" command="toggle-popover"
+          title="快捷工具 · 悬停或点击展开">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <rect x="2" y="2" width="5" height="5" rx="1.6" />
+            <rect x="9" y="2" width="5" height="5" rx="1.6" />
+            <rect x="2" y="9" width="5" height="5" rx="1.6" />
+            <rect x="9" y="9" width="5" height="5" rx="1.6" />
+          </svg>
+        </button>
+        <div id="hudToolsPopover" popover="auto" class="hud-tools-popover">
+          <div class="hud-tools-head">快捷工具</div>
+          <div focusgroup="menu nomemory" aria-labelledby="btnHudTools" class="hud-tools-menu">
+            <button type="button" class="hud-tool-item" id="btnQuickSysmon">
+              <span class="ht-ico" aria-hidden="true">🎚</span>
+              <span class="ht-body"><b>监控与混音</b><small>进程 · 硬件 · 分应用音量</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+G</kbd></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickScreenshot">
+              <span class="ht-ico" aria-hidden="true">✂</span>
+              <span class="ht-body"><b>原生截图</b><small>标注 · 贴图 · 长截图</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+A</kbd></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickClipboard">
+              <span class="ht-ico" aria-hidden="true">📋</span>
+              <span class="ht-body"><b>剪贴板历史</b><small>图文记录 · 一键回填</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Win+V</kbd></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickFileHub">
+              <span class="ht-ico" aria-hidden="true">📁</span>
+              <span class="ht-body"><b>极速文件台</b><small>空格秒预览 · 秒搜 · 磁盘雷达</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+E</kbd></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickSnapHud">
+              <span class="ht-ico" aria-hidden="true">⊞</span>
+              <span class="ht-body"><b>窗口分屏吸附</b><small>14 种 4K 分屏与画中画布局</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+W</kbd></span>
+            </button>
+            <hr aria-hidden="true" class="hud-tool-sep" />
+            <button type="button" class="hud-tool-item" id="btnQuickControlCenter">
+              <span class="ht-ico" aria-hidden="true">🎛</span>
+              <span class="ht-body"><b>控制中心</b><small>Wi-Fi · 蓝牙电量 · 电源 · 闭麦</small></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickNotif">
+              <span class="ht-ico" aria-hidden="true">🔔</span>
+              <span class="ht-body"><b>通知中心</b><small>系统通知历史 · 游戏免打扰</small></span>
+              <span class="hint" id="hudToolsNotifCnt" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickLanShare">
+              <span class="ht-ico" aria-hidden="true">📱</span>
+              <span class="ht-body"><b>手机局域网快传</b><small>扫码零压缩互传文件与剪贴板</small></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickOrgStudio">
+              <span class="ht-ico" aria-hidden="true">🏛️</span>
+              <span class="ht-body"><b>组织与提示词</b><small>多部门协作 · 活边界 · 一键派活</small></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickCreatorStudio">
+              <span class="ht-ico" aria-hidden="true">🎬</span>
+              <span class="ht-body"><b>创作流水线看板</b><small>5 部门生产链路 · 故障红灯定位</small></span>
+            </button>
+            <hr aria-hidden="true" class="hud-tool-sep" />
+            <button type="button" class="hud-tool-item" id="btnOpenHistory">
+              <span class="ht-ico" aria-hidden="true">🕒</span>
+              <span class="ht-body"><b>浏览历史</b><small>追剧与常用网页足迹</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Ctrl+H</kbd></span>
+            </button>
+            <button type="button" class="hud-tool-item is-accent" id="btnOpenCopilot">
+              <span class="ht-ico" aria-hidden="true">🎙</span>
+              <span class="ht-body"><b>赛博斯 · CYBERUS</b><small>语音控制台 · 悬浮球</small></span>
+              <span class="hint" aria-hidden="true"><kbd>Alt+V</kbd></span>
+            </button>
+          </div>
+        </div>
+        <button class="hud-icon-btn" id="btnOpenSettings" title="战略中枢 · NEXUS (Tab)">⚙</button>
+        <div class="hud-power-wrap" id="hudPowerWrap">
+          <button class="hud-icon-btn power-btn" id="btnOpenPower" title="电源 · 锁屏 / 睡眠 / 重启 / 关机">⏻</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Clean Running Apps Glass Dock (Mode strip moved inside Tab Hub!) -->
+    <div class="running-dock" id="runningDock"></div>
+
+    <div class="hero-info" id="heroInfo">
+      <div class="hero-chip" id="heroChip">沉浸空间</div>
+      <div class="hero-title" id="heroTitle">正在加载...</div>
+      <div class="hero-subtitle" id="heroSubtitle"></div>
+      <div class="hero-cta-row">
+        <button class="btn-launch" id="btnLaunch">打开</button>
+        <button class="btn-secondary" id="btnEditCard">编辑封面与背景</button>
+      </div>
+    </div>
+
+    <div class="deck-section">
+      <div class="deck-viewport" id="deckViewport">
+        <div class="spring-track" id="springTrack"></div>
+      </div>
+    </div>
+
+    <!-- Clean Glass Wallpaper Home Layer (active automatically when desktop has a wallpaper!) -->
+    <div class="wp-home-layer" id="wpHomeLayer">
+      <div class="wp-home-clock" id="wpHomeClock">
+        <div class="wp-clock-render" id="wpClockRender"></div>
+        <div class="wp-clock-hover-bar" id="wpClockHoverBar">
+          <button class="wch-btn" data-clk-style="blend">融合壁纸</button>
+          <button class="wch-btn" data-clk-style="editorial">杂志衬线</button>
+          <button class="wch-btn" data-clk-style="flip">机械翻页</button>
+          <button class="wch-btn" data-clk-style="glass">玻璃透光</button>
+          <button class="wch-btn" data-clk-style="analog">瑞士表盘</button>
+          <button class="wch-btn" data-clk-style="cyber">赛博脉冲</button>
+          <button class="wch-btn" data-clk-style="off">隐藏</button>
+        </div>
+      </div>
+      <!-- Right-Side 3 Angled Translucent Floating App Cards (Mouse-Wheel Scrollable!) -->
+      <div class="wp-side-cards" id="wpSideCards" title="滚轮滑动切换应用 · 点击启动"></div>
+      <div class="wp-home-bottom-row">
+        <div class="wp-home-dock" id="wpHomeDock"></div>
+      </div>
+      <button class="wp-home-resume hidden" id="wpHomeResume" title="点击用 Edge 4K 继续观看">
+        <span class="wpr-play">▶</span>
+        <div class="wpr-text">
+          <div class="wpr-kicker">上次在看 · Edge 4K</div>
+          <div class="wpr-title" id="wpResumeTitle"></div>
+        </div>
+      </button>
+    </div>
+  </div>
+
+  <!-- Local Video Theater Overlay -->
+  <div class="theater-overlay" id="theaterOverlay">
+    <div class="theater-top">
+      <div style="display:flex;align-items:center;gap:14px;">
+        <button class="hud-btn accent" id="btnTheaterBack">← 返回大厅</button>
+        <h2 style="font-size:19px;" id="theaterTitle">精彩高光录像馆</h2>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <input class="input-field" id="theaterSearch" placeholder="搜索录像名称..." style="width:240px;" />
+        <button class="hud-btn" id="btnTheaterRescan">刷新录像</button>
+      </div>
+    </div>
+    <div class="theater-grid" id="theaterGrid"></div>
+    <div class="player-stage hidden" id="playerStage">
+      <video id="localVideoPlayer" controls autoplay></video>
+      <div id="unsupportedBox" class="hidden" style="text-align:center;padding:40px;">
+        <h3 style="margin-bottom:10px;">该视频格式需使用系统默认播放器播放</h3>
+        <button class="btn-launch" id="btnOpenExternalVideo">用系统播放器打开</button>
+      </div>
+      <div class="player-controls">
+        <button class="hud-btn" id="btnPrevClip">‹ 上一条</button>
+        <button class="hud-btn" id="btnBackToGrid">返回录像列表</button>
+        <button class="hud-btn" id="btnNextClip">下一条 ›</button>
+        <button class="hud-btn" id="btnOpenVideoExt">外部播放器打开</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import & Add Modal -->
+  <div class="modal-backdrop" id="importModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>导入中心 · 书签 / 软件 / 自定义卡片</h2>
+        <button class="modal-close" id="btnCloseImport">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="tab-strip">
+          <button class="tab-btn active" data-tab="bookmarks">Chrome / Edge 书签导入</button>
+          <button class="tab-btn" data-tab="apps">本机常用软件导入</button>
+          <button class="tab-btn" data-tab="manual">手动添加网址 / 剧集 / 游戏</button>
+        </div>
+
+        <!-- Bookmarks Tab -->
+        <div id="tab-bookmarks">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <input class="input-field" id="bmSearch" placeholder="搜腾讯视频、爱奇艺、剧名或网站..." />
+            <button class="hud-btn accent" id="btnImportSelectedBm">导入选中项（自动抓封面）</button>
+          </div>
+          <div class="import-list" id="bmList"></div>
+        </div>
+
+        <!-- Apps Tab -->
+        <div id="tab-apps" class="hidden">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <input class="input-field" id="appSearch" placeholder="搜微信、QQ音乐、软件名..." />
+            <button class="hud-btn accent" id="btnImportSelectedApps">导入选中软件</button>
+          </div>
+          <div class="import-list" id="appList"></div>
+        </div>
+
+        <!-- Manual Add / Edit Tab -->
+        <div id="tab-manual" class="hidden">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+            <div>
+              <label style="font-size:12.5px;color:var(--muted);">类型</label>
+              <select class="input-field" id="mKind" style="margin-top:6px;">
+                <option value="web">沉浸网页 / 追剧链接（无边框打开）</option>
+                <option value="game">游戏（启动后自动隐藏释放显存）</option>
+                <option value="app">常用软件（一键启动）</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:12.5px;color:var(--muted);">所属分类</label>
+              <select class="input-field" id="mCategory" style="margin-top:6px;"></select>
+            </div>
+            <div style="grid-column:span 2;">
+              <label style="font-size:12.5px;color:var(--muted);">网址或程序路径</label>
+              <div style="display:flex;gap:8px;margin-top:6px;">
+                <input class="input-field" id="mTarget" placeholder="https://v.qq.com/... 或 C:\...\app.exe" />
+                <button class="hud-btn" id="btnFetchMeta">✨ 自动抓封面</button>
+                <button class="hud-btn" id="btnPickExe">选程序</button>
+              </div>
+            </div>
+            <div>
+              <label style="font-size:12.5px;color:var(--muted);">卡片标题</label>
+              <input class="input-field" id="mTitle" placeholder="例如：庆余年 · 腾讯视频" style="margin-top:6px;" />
+            </div>
+            <div>
+              <label style="font-size:12.5px;color:var(--muted);">副标题描述</label>
+              <input class="input-field" id="mSubtitle" placeholder="4K 无边框追剧" style="margin-top:6px;" />
+            </div>
+            <div>
+              <label style="font-size:12.5px;color:var(--muted);">自定义封面图（可选）</label>
+              <div style="display:flex;gap:8px;margin-top:6px;">
+                <input class="input-field" id="mCover" placeholder="留空则用自动封面" />
+                <button class="hud-btn" id="btnPickCover">选图</button>
+              </div>
+            </div>
+            <div>
+              <label style="font-size:12.5px;color:var(--muted);">自定义背景图 / MP4 动态视频（可选）</label>
+              <div style="display:flex;gap:8px;margin-top:6px;">
+                <input class="input-field" id="mBgMedia" placeholder="支持 .mp4 动态循环背景或 4K 壁纸" />
+                <button class="hud-btn" id="btnPickBg">选视频/图</button>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;">
+            <button class="hud-btn hidden" id="btnDeleteItem" style="color:#ff808b;border-color:rgba(255,100,110,0.4);">删除此卡片</button>
+            <div style="display:flex;gap:10px;margin-left:auto;">
+              <button class="btn-launch" id="btnSaveManual">保存卡片</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Redesigned Spatial Master-Detail Settings Cockpit (Tab: Assemble / Dissolve) -->
+  <div class="drawer-backdrop centered-hub-backdrop" id="settingsDrawer">
+    <div class="drawer-panel centered-hub-panel nx-shell">
+      <aside class="nx-sidebar">
+        <div class="nx-brand">
+          <div class="nx-brand-mark"></div>
+          <div>
+            <div class="nx-brand-title">设置中心</div>
+            <div class="nx-brand-sub">ImmersiveDeck</div>
+          </div>
+        </div>
+        <nav class="hub-nav-pills nx-nav" id="hubNavPills">
+          <button class="hub-nav-btn active" data-htab="quick">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/></svg>
+            <span>快捷与系统</span>
+          </button>
+          <button class="hub-nav-btn" data-htab="vpn">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>
+            <span>VPN 网络</span>
+          </button>
+          <button class="hub-nav-btn" data-htab="display">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+            <span>显示器</span>
+          </button>
+          <button class="hub-nav-btn" data-htab="wallpapers">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg>
+            <span>壁纸与锁屏</span>
+          </button>
+          <button class="hub-nav-btn" data-htab="appearance">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></svg>
+            <span>外观与模式</span>
+          </button>
+          <button class="hub-nav-btn" data-htab="ai">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+            <span>赛博斯中台</span>
+          </button>
+          <button class="hub-nav-btn" data-htab="tools">
+            <svg viewBox="0 0 24 24"><path d="M8 9l3 3-3 3M13 15h4"/><rect x="3" y="4" width="18" height="16" rx="2.5"/></svg>
+            <span>能力与脚本</span>
+          </button>
+        </nav>
+        <div class="nx-sidebar-foot">
+          <div class="nx-key-hint"><kbd>Alt+G</kbd><span>监控混音</span></div>
+          <div class="nx-key-hint"><kbd>Alt+A</kbd><span>原生截图</span></div>
+          <div class="nx-key-hint"><kbd>Alt+L</kbd><span>沉浸锁屏</span></div>
+          <div class="nx-key-hint"><kbd>Tab</kbd><span>收起设置</span></div>
+        </div>
+      </aside>
+
+      <section class="nx-main">
+        <header class="hub-top-bar nx-header">
+          <div>
+            <h2 class="nx-page-title" id="nxPageTitle">快捷与系统</h2>
+            <div class="nx-page-sub" id="nxPageSub">音频直切、常用入口与本机控制</div>
+          </div>
+          <button class="modal-close nx-close" id="btnCloseSettings" title="关闭 (ESC / Tab)">×</button>
+        </header>
+
+        <div class="hub-body nx-body">
+          <!-- Tab 1: Quick Actions & System -->
+          <div class="hub-pane" id="htab-quick">
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <div>
+                  <h3>声音输出</h3>
+                  <p class="nx-desc">点击在耳机、音响与扬声器间直切</p>
+                </div>
+              </div>
+              <div class="mode-strip" id="audioOutStrip"></div>
+            </div>
+
+            <div class="nx-split-2">
+              <div class="setting-group nx-card">
+                <div class="nx-card-head">
+                  <div>
+                    <h3>场景模式</h3>
+                    <p class="nx-desc">自动收起非白名单应用</p>
+                  </div>
+                </div>
+                <div class="mode-strip" id="homeModeStrip"></div>
+              </div>
+
+              <div class="setting-group nx-card">
+                <div class="nx-card-head">
+                  <div>
+                    <h3>顶层任务悬浮</h3>
+                    <p class="nx-desc">浮于视频与游戏右上角</p>
+                  </div>
+                  <button class="hud-btn" id="btnToggleTopHud">顶层悬浮：已开启</button>
+                </div>
+                <div class="mode-strip" id="topHudThemeStrip">
+                  <button class="mode-pill" data-hud-theme="auto">自动取色</button>
+                  <button class="mode-pill" data-hud-theme="cyan">冰青</button>
+                  <button class="mode-pill" data-hud-theme="violet">霓虹紫</button>
+                  <button class="mode-pill" data-hud-theme="amber">琥珀金</button>
+                  <button class="mode-pill" data-hud-theme="emerald">极光绿</button>
+                  <button class="mode-pill" data-hud-theme="ink">深墨</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>常用动作</h3>
+              </div>
+              <div class="hub-quick-row">
+                <button class="hud-btn" id="btnOpenSearch">搜索与网址 (Ctrl+K)</button>
+                <button class="hud-btn" id="btnOpenOverview">窗口总览 (Alt×2)</button>
+                <button class="hud-btn" id="btnRestoreWebs">恢复上次网页</button>
+                <button class="hud-btn" id="btnRefreshMusic">同步播放音乐</button>
+                <button class="hud-btn" id="btnToggleStoryHub">歌曲意境：关</button>
+                <button class="hud-btn" id="btnOpenImport">导入书签与软件</button>
+                <button class="hud-btn" id="btnHideDeck">收起至桌面</button>
+                <button class="hud-btn" id="btnQuitAndRestoreWin" style="border-color:rgba(251,113,133,0.42);color:#fecdd3;" title="关闭主舱全部接管能力，100% 恢复原生 Windows 任务栏、快捷键与开机状态">🪟 退出并恢复原生 Windows</button>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <div>
+                  <h3>浏览足迹</h3>
+                  <p class="nx-desc">重启永久保留的网页记录</p>
+                </div>
+                <div class="nx-btn-row">
+                  <button class="hud-btn" id="btnOpenFullHistory">完整历史 (Ctrl+H)</button>
+                  <button class="hud-btn nx-btn-ghost" id="btnClearHistory">清空</button>
+                </div>
+              </div>
+              <div class="hub-history-list" id="hubHistoryList"></div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <div>
+                  <h3>外设网页驱动 · WebHID</h3>
+                  <p class="nx-desc">不占首页影音位 · 按 Win 搜「驱动 / 键盘 / 鼠标」秒出，走 Edge 独立窗完美支持 WebHID</p>
+                </div>
+                <button class="hud-btn" id="btnToggleAddDriver">+ 添加驱动</button>
+              </div>
+              <div class="drv-card-list" id="peripheralDriversList"></div>
+              <div class="drv-add-form hidden" id="peripheralDriverAddForm">
+                <input class="input-field" id="drvInputName" placeholder="名称，如：Wooting 60HE 键盘" />
+                <select class="input-field" id="drvInputType">
+                  <option value="keyboard">⌨️ 键盘</option>
+                  <option value="mouse">🖱️ 鼠标</option>
+                  <option value="audio">🎧 耳机/声卡</option>
+                  <option value="other">🎛️ 其他外设</option>
+                </select>
+                <input class="input-field" id="drvInputUrl" placeholder="网页驱动地址，如：https://..." />
+                <input class="input-field" id="drvInputKw" placeholder="搜索关键词（可选，如：磁轴 dpi 驱动）" />
+                <div class="drv-add-actions">
+                  <button class="hud-btn accent" id="btnSaveNewDriver">保存驱动</button>
+                  <button class="hud-btn nx-btn-ghost" id="btnCancelNewDriver">取消</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>系统工具</h3>
+              </div>
+              <div class="sys-grid nx-sys-grid" id="sysGrid">
+                <button class="sys-tile" data-sys="explorer"><span class="sys-ico">📁</span><b>文件管理器</b><small>Win+E</small></button>
+                <button class="sys-tile" data-sys="settings"><span class="sys-ico">⚙️</span><b>系统设置</b><small>Win+I</small></button>
+                <button class="sys-tile" data-sys="display"><span class="sys-ico">🖥️</span><b>显示设置</b><small>分辨率</small></button>
+                <button class="sys-tile" data-sys="sound"><span class="sys-ico">🔊</span><b>声音设备</b><small>输入输出</small></button>
+                <button class="sys-tile" data-sys="bluetooth"><span class="sys-ico">📡</span><b>蓝牙外设</b><small>无线连接</small></button>
+                <button class="sys-tile" data-sys="network"><span class="sys-ico">🌐</span><b>网络与代理</b><small>Wi-Fi</small></button>
+                <button class="sys-tile" data-sys="taskmgr"><span class="sys-ico">📊</span><b>任务管理器</b><small>进程性能</small></button>
+                <button class="sys-tile" data-sys="storage"><span class="sys-ico">💾</span><b>存储管理</b><small>空间清理</small></button>
+                <button class="sys-tile" data-sys="apps"><span class="sys-ico">📦</span><b>应用管理</b><small>卸载程序</small></button>
+                <button class="sys-tile" data-sys="powershell"><span class="sys-ico">💻</span><b>PowerShell</b><small>终端</small></button>
+                <button class="sys-tile" data-sys="cmd"><span class="sys-ico">⌨️</span><b>命令提示符</b><small>CMD</small></button>
+                <button class="sys-tile" data-sys="lock"><span class="sys-ico">🔒</span><b>锁定屏幕</b><small>离开保护</small></button>
+                <button class="sys-tile" data-sys="sleep"><span class="sys-ico">🌙</span><b>睡眠</b><small>低功耗</small></button>
+                <button class="sys-tile" data-sys="restart"><span class="sys-ico">🔄</span><b>重启电脑</b><small>二次确认</small></button>
+                <button class="sys-tile" data-sys="shutdown"><span class="sys-ico">⏻</span><b>关机</b><small>二次确认</small></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Native System VPN Hub -->
+          <div class="hub-pane hidden" id="htab-vpn">
+            <div class="vpn-hero-card">
+              <div class="vpn-hero-left">
+                <div class="vpn-status-pill" id="vpnStatusPill">
+                  <span class="vpn-dot" id="vpnStatusDot"></span>
+                  <span id="vpnStatusText">正在检测 Mihomo 内核...</span>
+                </div>
+                <div class="vpn-active-meta" id="vpnActiveMeta">点击任意节点秒切 · 支持赛博斯语音控节点</div>
+              </div>
+              <div class="vpn-hero-actions">
+                <button class="hud-btn" id="btnVpnRefresh">刷新</button>
+                <button class="hud-btn accent" id="btnVpnTestDelay">全节点测速</button>
+              </div>
+            </div>
+
+            <div class="vpn-ctrl-grid">
+              <div class="vpn-ctrl-card">
+                <div class="vpn-ctrl-title">系统代理</div>
+                <div class="vpn-ctrl-sub" id="vpnSysProxySub">127.0.0.1:7897</div>
+                <button class="vpn-toggle-btn" id="btnVpnSysProxy">已关闭</button>
+              </div>
+              <div class="vpn-ctrl-card">
+                <div class="vpn-ctrl-title">TUN 虚拟网卡</div>
+                <div class="vpn-ctrl-sub">接管终端与全系统流量</div>
+                <button class="vpn-toggle-btn" id="btnVpnTun">已关闭</button>
+              </div>
+              <div class="vpn-ctrl-card">
+                <div class="vpn-ctrl-title">游戏桌面自动直连</div>
+                <div class="vpn-ctrl-sub">Alt+2 自动直连防游戏抖动</div>
+                <button class="vpn-toggle-btn" id="btnVpnGamingDirect">已关闭</button>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>分流模式</h3>
+                <div class="vpn-mode-seg" id="vpnModeSeg">
+                  <button class="vpn-mode-btn" data-vmode="rule">规则分流</button>
+                  <button class="vpn-mode-btn" data-vmode="global">全局代理</button>
+                  <button class="vpn-mode-btn" data-vmode="direct">直连模式</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>代理节点</h3>
+                <div class="vpn-group-tabs" id="vpnGroupTabs"></div>
+              </div>
+              <div class="vpn-node-grid" id="vpnNodeGrid">
+                <div class="vpn-empty">正在读取 Clash Verge 节点列表...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Display Hardware DDC/CI -->
+          <div class="hub-pane hidden" id="htab-display">
+            <div class="setting-group nx-card">
+              <div class="disp-header">
+                <div>
+                  <div class="disp-title-row">
+                    <span class="disp-dot" id="dispDdcDot"></span>
+                    <strong id="dispModelName">正在探测显示器硬件...</strong>
+                    <span class="disp-meta-pill" id="dispModeBadge">--</span>
+                  </div>
+                  <div class="disp-sub" id="dispStatusSub">原生 DDC/CI 硬件直控 · 支持语音喊名直切</div>
+                </div>
+                <div class="nx-btn-row">
+                  <button class="hud-btn" id="btnDispProbe">同步硬件</button>
+                  <button class="hud-btn" id="btnDispRestore">还原初始</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>刷新率与分辨率</h3>
+              </div>
+              <div class="disp-mode-rows">
+                <div class="disp-mode-line">
+                  <span class="disp-label">刷新率</span>
+                  <div class="disp-chip-row" id="dispHzStrip"></div>
+                </div>
+                <div class="disp-mode-line">
+                  <span class="disp-label">分辨率</span>
+                  <div class="disp-chip-row" id="dispResStrip"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>屏幕视觉风格</h3>
+                <div class="nx-btn-row">
+                  <input class="input-field nx-inline-input" id="dispNewStyleName" placeholder="新风格名称..." />
+                  <button class="hud-btn accent" id="btnSaveDispStyle">保存当前</button>
+                </div>
+              </div>
+              <div class="disp-style-strip" id="dispStyleStrip"></div>
+            </div>
+
+            <div class="disp-grid">
+              <div class="setting-group nx-card">
+                <h3>硬件画面精调</h3>
+                <div class="disp-slider-list">
+                  <div class="disp-slider-row">
+                    <span class="disp-s-label">亮度</span>
+                    <button class="disp-step-btn" data-bstep="-5">−</button>
+                    <input type="range" id="dispBrightness" min="0" max="100" value="0" />
+                    <button class="disp-step-btn" data-bstep="5">+</button>
+                    <span class="disp-s-val" id="dispBrightnessVal">0</span>
+                  </div>
+                  <div class="disp-slider-row">
+                    <span class="disp-s-label">对比度</span>
+                    <input type="range" id="dispContrast" min="0" max="100" value="50" />
+                    <span class="disp-s-val" id="dispContrastVal">50</span>
+                  </div>
+                  <div class="disp-slider-row">
+                    <span class="disp-s-label">锐度</span>
+                    <input type="range" id="dispSharpness" min="0" max="100" value="5" />
+                    <span class="disp-s-val" id="dispSharpnessVal">5</span>
+                  </div>
+                </div>
+                <div class="nx-subblock">
+                  <div class="disp-mini-title">色温预设</div>
+                  <div class="disp-chip-row" id="dispColorTempStrip">
+                    <button class="seg-btn" data-ctemp="1">sRGB</button>
+                    <button class="seg-btn" data-ctemp="5">6500K</button>
+                    <button class="seg-btn" data-ctemp="6">暖色</button>
+                    <button class="seg-btn" data-ctemp="8">冷色</button>
+                    <button class="seg-btn" data-ctemp="11">自定义</button>
+                  </div>
+                </div>
+                <div class="disp-slider-list">
+                  <div class="disp-slider-row">
+                    <span class="disp-s-label disp-rgb-r">红 R</span>
+                    <input type="range" id="dispRed" min="0" max="100" value="50" />
+                    <span class="disp-s-val" id="dispRedVal">50</span>
+                  </div>
+                  <div class="disp-slider-row">
+                    <span class="disp-s-label disp-rgb-g">绿 G</span>
+                    <input type="range" id="dispGreen" min="0" max="100" value="50" />
+                    <span class="disp-s-val" id="dispGreenVal">50</span>
+                  </div>
+                  <div class="disp-slider-row">
+                    <span class="disp-s-label disp-rgb-b">蓝 B</span>
+                    <input type="range" id="dispBlue" min="0" max="100" value="50" />
+                    <span class="disp-s-val" id="dispBlueVal">50</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="setting-group nx-card nx-col-between">
+                <div class="nx-col-gap">
+                  <div>
+                    <h3>亮度直达</h3>
+                    <div class="disp-chip-row" id="dispQuickBrightStrip">
+                      <button class="seg-btn" data-qbright="0">0% 极暗</button>
+                      <button class="seg-btn" data-qbright="5">5% 深夜</button>
+                      <button class="seg-btn" data-qbright="12">12% 柔和</button>
+                      <button class="seg-btn" data-qbright="25">25% 舒适</button>
+                      <button class="seg-btn" data-qbright="45">45% 明亮</button>
+                    </div>
+                  </div>
+                  <div>
+                    <h3>信号输入源</h3>
+                    <div class="disp-chip-row" id="dispInputStrip">
+                      <button class="seg-btn" data-input="15">DisplayPort</button>
+                      <button class="seg-btn" data-input="17">HDMI 1</button>
+                      <button class="seg-btn" data-input="18">HDMI 2</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="disp-voice-tip">
+                  语音直控示例：「亮度调到 10」「刷新率切到 160」「切换极暗微暖」「恢复显示器默认」
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 4: Wallpapers & Lock Screen -->
+          <div class="hub-pane hidden" id="htab-wallpapers">
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <div>
+                  <h3>动态壁纸库</h3>
+                  <p class="nx-desc">自动接入本机 Wallpaper Engine 创意工坊</p>
+                </div>
+                <div class="nx-btn-row">
+                  <button class="hud-btn accent" id="btnPickLocalWallpaper">选本地文件</button>
+                  <button class="hud-btn" id="btnToggleWpMute">壁纸声音：静音</button>
+                  <button class="hud-btn nx-btn-ghost" id="btnClearGlobalWp">恢复默认</button>
+                </div>
+              </div>
+              <div class="wp-target-bar" id="wpTargetBar"></div>
+              <div class="wp-filter-row" id="wpFilterRow">
+                <button class="seg-btn active" data-wpf="all">全部</button>
+                <button class="seg-btn" data-wpf="video">4K 视频</button>
+                <button class="seg-btn" data-wpf="web">网页壁纸</button>
+                <button class="seg-btn" data-wpf="scene">WE 场景</button>
+              </div>
+              <div class="wp-grid" id="wpGrid">
+                <div class="nx-desc" style="padding:18px;">正在扫描本机壁纸库...</div>
+              </div>
+            </div>
+
+            <details class="nx-fold">
+              <summary class="nx-fold-sum">
+                <span>首页时钟与右侧浮卡</span>
+                <small>时钟样式、右侧 3D 浮卡开关</small>
+              </summary>
+              <div class="nx-fold-body">
+                <div class="wp-extras-group" id="wpClockStyleSettingsBar">
+                  <span class="wp-target-label">时钟样式</span>
+                  <button class="mode-pill" data-clk-style="blend">融合壁纸</button>
+                  <button class="mode-pill" data-clk-style="editorial">杂志衬线</button>
+                  <button class="mode-pill" data-clk-style="flip">机械翻页</button>
+                  <button class="mode-pill" data-clk-style="glass">玻璃透光</button>
+                  <button class="mode-pill" data-clk-style="analog">瑞士表盘</button>
+                  <button class="mode-pill" data-clk-style="cyber">赛博脉冲</button>
+                  <button class="mode-pill" data-clk-style="off">隐藏</button>
+                </div>
+                <div class="wp-extras-group" id="wpSideCardsModeSettingsBar">
+                  <span class="wp-target-label">右侧浮卡</span>
+                  <button class="mode-pill" data-sc-mode="running">仅运行中应用</button>
+                  <button class="mode-pill" data-sc-mode="hybrid">运行中 + 常用</button>
+                  <button class="mode-pill" data-sc-mode="off">关闭</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="nx-fold">
+              <summary class="nx-fold-sum">
+                <span>锁屏与开机动画</span>
+                <small>沉浸锁屏 (Alt+L)、锁屏密码与 Windows 锁屏壁纸</small>
+              </summary>
+              <div class="nx-fold-body">
+                <div class="wp-extras-group ist-settings-row">
+                  <span class="wp-target-label">沉浸锁屏</span>
+                  <button class="hud-btn accent" id="btnEnterInterstellarLock">进入锁屏 (Alt+L)</button>
+                  <button class="hud-btn" id="btnPreviewBootWarp">预览开机动画</button>
+                  <button class="mode-pill" id="btnToggleBootWarp">开机星际动画：开</button>
+                  <button class="mode-pill" id="btnToggleUnlockWarp">解锁动画：关</button>
+                </div>
+                <div class="wp-extras-group ist-settings-row">
+                  <span class="wp-target-label" id="interstellarLockWpLabel">专属锁屏壁纸：跟随当前桌面 4K 壁纸</span>
+                  <button class="hud-btn" id="btnPickInterstellarLockMedia">选视频/图片</button>
+                  <button class="hud-btn" id="btnUseCurWpForInterstellarLock">用当前壁纸</button>
+                  <button class="hud-btn nx-btn-ghost" id="btnResetInterstellarLockWp">恢复跟随</button>
+                </div>
+                <div class="wp-extras-group ist-settings-row">
+                  <span class="wp-target-label" id="interstellarPinStateText">未设密码（一键跃迁解锁）</span>
+                  <input type="password" inputmode="numeric" maxlength="8" autocomplete="off" id="inputInterstellarPin" class="ist-pin-setup-input" placeholder="4~8 位数字密码" />
+                  <button class="hud-btn accent" id="btnSaveInterstellarPin">保存密码</button>
+                  <button class="hud-btn hidden" id="btnClearInterstellarPin">取消密码</button>
+                </div>
+                <div class="wp-extras-group">
+                  <span class="wp-target-label">Windows 锁屏</span>
+                  <button class="hud-btn" id="btnPickLockscreenImg">选本地图片</button>
+                  <button class="hud-btn accent" id="btnCaptureWpLockscreen">同步当前 4K 壁纸</button>
+                  <button class="hud-btn nx-btn-ghost" id="btnOpenWinLockSettings">系统锁屏设置</button>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Tab 5: Appearance, Hotkeys & Mode Whitelists -->
+          <div class="hub-pane hidden" id="htab-appearance">
+            <div class="nx-split-2">
+              <div class="setting-group nx-card">
+                <h3>主舱外观与缩放</h3>
+                <div class="nx-field-label">滑轨风格</div>
+                <div class="seg-row">
+                  <button class="seg-btn" id="segCoverFlow">Cover-Flow</button>
+                  <button class="seg-btn" id="segArc">弧形转盘</button>
+                </div>
+                <div class="nx-field-label">滚动边界</div>
+                <div class="seg-row">
+                  <button class="seg-btn" id="segLoop">无限循环</button>
+                  <button class="seg-btn" id="segBounded">有起点终点</button>
+                </div>
+                <div class="nx-field-label">主舱界面缩放</div>
+                <div class="seg-row nx-seg-5" id="uiScaleRow">
+                  <button class="seg-btn" data-scale="auto">自动</button>
+                  <button class="seg-btn" data-scale="0.75">75%</button>
+                  <button class="seg-btn" data-scale="0.85">85%</button>
+                  <button class="seg-btn" data-scale="0.95">95%</button>
+                  <button class="seg-btn" data-scale="1.0">100%</button>
+                </div>
+                <div class="nx-field-label">Windows 全局 DPI 缩放</div>
+                <div class="seg-row nx-seg-3" id="sysDpiRow">
+                  <button class="seg-btn" data-dpi="100">100%</button>
+                  <button class="seg-btn" data-dpi="125">125%</button>
+                  <button class="seg-btn" data-dpi="150">150%</button>
+                </div>
+              </div>
+
+              <div class="setting-group nx-card">
+                <h3>热键与系统行为</h3>
+                <div class="nx-hotkey-row">
+                  <input class="input-field" id="setHotkey" placeholder="例如 Alt+Q" />
+                  <button class="hud-btn accent" id="btnApplyHotkey">应用</button>
+                </div>
+                <div class="nx-list">
+                  <label class="toggle-row nx-switch-row">
+                    <span>常驻沉浸桌面模式</span>
+                    <input type="checkbox" class="nx-switch" id="chkDesktopMode" />
+                  </label>
+                  <label class="toggle-row nx-switch-row">
+                    <span>全屏游戏防误触</span>
+                    <input type="checkbox" class="nx-switch" id="chkSuppressGame" />
+                  </label>
+                  <label class="toggle-row nx-switch-row">
+                    <span>开机静默自启</span>
+                    <input type="checkbox" class="nx-switch" id="chkAutoStart" />
+                  </label>
+                  <label class="toggle-row nx-switch-row">
+                    <span>隐藏 Windows 任务栏</span>
+                    <input type="checkbox" class="nx-switch" id="chkHideTaskbar" />
+                  </label>
+                  <label class="toggle-row nx-switch-row">
+                    <span>Win 键唤起主舱搜索</span>
+                    <input type="checkbox" class="nx-switch" id="chkWinKeySearch" />
+                  </label>
+                  <label class="toggle-row nx-switch-row" title="开启后由自研极简微桥接进程接管 Alt+Tab 液态玻璃切窗（全屏游戏自动放行）；关闭则使用 Windows 原生 Alt+Tab">
+                    <span>接管系统 Alt+Tab 液态切窗</span>
+                    <input type="checkbox" class="nx-switch" id="chkNativeAltTab" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group nx-card" id="modeWhitelistGroup">
+              <div class="nx-card-head">
+                <div>
+                  <h3>场景模式独立配置</h3>
+                  <p class="nx-desc">为每个模式单独设定壁纸、音频设备、色彩预设与白名单</p>
+                </div>
+                <div class="nx-btn-row">
+                  <input class="input-field hidden nx-inline-input" id="newModeNameInput" placeholder="输入模式名称..." />
+                  <button class="hud-btn accent" id="btnNewCustomMode">新建模式</button>
+                  <button class="hud-btn hidden nx-btn-danger" id="btnDeleteCustomMode">删除模式</button>
+                </div>
+              </div>
+              <div class="mode-edit-tabs" id="modeEditTabs"></div>
+              <div class="mode-auto-grid" id="modeAutoGrid">
+                <div class="mode-auto-field">
+                  <label>模式专属壁纸</label>
+                  <div class="nx-btn-row">
+                    <span id="modeWpLabel" class="nx-ellipsis">跟随桌面 / 默认</span>
+                    <button class="hud-btn" id="btnOpenModeWpLib">壁纸库</button>
+                    <button class="hud-btn" id="btnPickModeWp">本地</button>
+                    <button class="hud-btn nx-btn-ghost" id="btnClearModeWp">清除</button>
+                  </div>
+                </div>
+                <div class="mode-auto-field">
+                  <label>自动切换音频输出</label>
+                  <select class="input-field" id="selModeAudio"></select>
+                </div>
+                <div class="mode-auto-field">
+                  <label>自动应用色彩预设</label>
+                  <select class="input-field" id="selModeDisplayStyle"></select>
+                </div>
+              </div>
+              <div id="modeWhitelistSection" class="nx-col-gap">
+                <label class="toggle-row nx-switch-row" id="modeAllowWebRow">
+                  <span>允许内置浏览器加入此模式</span>
+                  <input type="checkbox" class="nx-switch" id="chkModeAllowWeb" />
+                </label>
+                <div class="wl-chips" id="wlChips"></div>
+                <div class="wl-quick-add" id="wlQuickAdd"></div>
+                <div class="nx-hotkey-row">
+                  <input class="input-field" id="wlCustomInput" placeholder="添加进程名，如 PotPlayer、WeChat..." />
+                  <button class="hud-btn accent" id="btnWlAddCustom">添加</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="nx-split-2">
+              <div class="setting-group nx-card">
+                <h3>游戏库与录像目录</h3>
+                <div class="nx-btn-row">
+                  <button class="hud-btn" id="btnRescanGames">重新扫描游戏</button>
+                  <button class="hud-btn" id="btnAddVideoFolder">添加录像目录</button>
+                  <button class="hud-btn nx-btn-danger" id="btnQuitToWindows">退出到桌面</button>
+                </div>
+                <div id="videoFoldersList" class="nx-muted-list"></div>
+              </div>
+
+              <div class="setting-group nx-card" id="sysDiagnosticsGroup">
+                <div class="nx-card-head">
+                  <h3>性能与内存体检</h3>
+                  <div class="nx-btn-row">
+                    <button class="hud-btn" id="btnRefreshDiag">刷新</button>
+                    <button class="hud-btn" id="btnReloadHomeUi" title="无感刷新主舱前端释放 JS 堆内存">静默刷新</button>
+                    <button class="hud-btn accent" id="btnCleanCaches">释放内存</button>
+                  </div>
+                </div>
+                <div id="diagEnvPills" class="nx-btn-row"></div>
+                <div id="diagStorageSummary" class="nx-desc">正在检测运行环境与缓存占用...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 6: Cyberus Voice & AI -->
+          <div class="hub-pane hidden" id="htab-ai">
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <div>
+                  <h3>语音服务与悬浮微球</h3>
+                  <p class="nx-desc">Alt+V 呼出对话 · Alt+Shift+V 隐藏微球</p>
+                </div>
+              </div>
+              <div class="nx-btn-row">
+                <button class="hud-btn accent" id="btnToggleAlwaysListen">常驻唤醒：已开启</button>
+                <button class="hud-btn" id="btnToggleGamePauseListen">游戏暂停监听：开</button>
+                <button class="hud-btn accent" id="btnToggleOrb">悬浮微球：已开启</button>
+              </div>
+              <div class="mode-strip" id="orbCornerStrip">
+                <button class="mode-pill" data-orb-corner="bottom_right">右下角</button>
+                <button class="mode-pill" data-orb-corner="bottom_left">左下角</button>
+                <button class="mode-pill" data-orb-corner="top_left">左上角</button>
+                <button class="mode-pill" data-orb-corner="top_right">右上角</button>
+              </div>
+              <div id="alarmsListBox" class="nx-btn-row"></div>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <div>
+                  <h3>语音套件</h3>
+                  <p class="nx-desc">选择主力性格音色，支持离线缓存秒播</p>
+                </div>
+                <button class="hud-btn" id="btnHubToggleTts">播报：开</button>
+              </div>
+              <div class="vp-grid" id="voicePacksGrid"></div>
+              <div class="vp-routing-bar">
+                <span class="nx-desc" style="font-weight:600;">场景音色分流</span>
+                <label class="vp-route-item"><span>炮塔战报</span><select class="input-field vp-route-sel" data-task-route="turret"></select></label>
+                <label class="vp-route-item"><span>游戏桌面</span><select class="input-field vp-route-sel" data-task-route="game"></select></label>
+                <label class="vp-route-item"><span>日常闲聊</span><select class="input-field vp-route-sel" data-task-route="chat"></select></label>
+              </div>
+              <select class="hidden" id="aiTtsVoice">
+                <option value="zh-CN-YunyangNeural">云扬</option>
+                <option value="zh-CN-XiaoyiNeural">晓伊</option>
+                <option value="zh-CN-YunjianNeural">云健</option>
+                <option value="zh-CN-YunxiNeural">云希</option>
+                <option value="zh-CN-XiaoxiaoNeural">晓晓</option>
+              </select>
+              <button class="hidden" id="btnTestVoice"></button>
+            </div>
+
+            <div class="setting-group nx-card">
+              <div class="nx-card-head">
+                <h3>称呼、唤醒词与浮层位置</h3>
+                <button class="btn-launch nx-btn-sm" id="btnSaveUserPrefs">保存偏好</button>
+              </div>
+              <div class="nx-pref-grid">
+                <div>
+                  <label class="nx-field-label">助手名字</label>
+                  <input class="input-field" id="prefAssistantName" placeholder="赛博斯" />
+                </div>
+                <div>
+                  <label class="nx-field-label">对你的称呼</label>
+                  <input class="input-field" id="prefUserTitle" placeholder="主人" />
+                </div>
+                <div>
+                  <label class="nx-field-label">唤醒词别名（逗号分隔）</label>
+                  <input class="input-field" id="prefWakeAliases" placeholder="赛博斯, 贾维斯, cyberus" />
+                </div>
+              </div>
+              <div class="nx-btn-row" style="margin-top:4px;">
+                <span class="nx-desc" id="prefHudPosLabel">右上角浮层微调</span>
+                <button class="hud-btn" data-nudge="hud|0|-48">上移</button>
+                <button class="hud-btn" data-nudge="hud|0|48">下移</button>
+                <button class="hud-btn" data-nudge="hud|64|0">左移</button>
+                <button class="hud-btn" data-nudge="hud|-64|0">右移</button>
+                <button class="hud-btn nx-btn-ghost" data-nudge="hud|0|0|reset">复位</button>
+              </div>
+            </div>
+
+            <details class="nx-fold">
+              <summary class="nx-fold-sum">
+                <span>高级云端语音与大模型接口</span>
+                <small>硅基流动 / Fish Audio 语音引擎 · DeepSeek / OpenCode API Key</small>
+              </summary>
+              <div class="nx-fold-body">
+                <div class="setting-group nx-card-inner" id="ttsEngineCard">
+                  <div class="nx-card-head">
+                    <h3>云端高戏感语音引擎</h3>
+                    <div class="nx-btn-row">
+                      <button class="hud-btn" id="btnOpenSfKey">领硅基流动额度</button>
+                      <button class="hud-btn" id="btnOpenFishKey">领 Fish Audio Key</button>
+                    </div>
+                  </div>
+                  <div class="mode-strip" id="ttsProviderStrip">
+                    <button class="mode-pill" data-tts-prov="edge">免费 Edge</button>
+                    <button class="mode-pill" data-tts-prov="siliconflow">硅基流动 CosyVoice2</button>
+                    <button class="mode-pill" data-tts-prov="fish">Fish Audio</button>
+                  </div>
+                  <div id="ttsCloudFields" class="nx-col-gap">
+                    <div class="nx-split-2">
+                      <div>
+                        <label class="nx-field-label">语音引擎 API Key（仅存本机）</label>
+                        <input class="input-field" id="ttsEngineKey" type="password" placeholder="留空保持已保存" />
+                        <div id="ttsKeyStatus" class="nx-status-ok"></div>
+                      </div>
+                      <div>
+                        <label class="nx-field-label">模型名称</label>
+                        <input class="input-field" id="ttsEngineModel" placeholder="s3-pro-free / CosyVoice2-0.5B" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="nx-field-label" id="ttsCustomRefLabel">角色专属音色 ID（可选）</label>
+                      <input class="input-field" id="ttsCustomVoiceRef" placeholder="硅基流动留空自动匹配；Fish Audio 可填模型 ID" />
+                    </div>
+                  </div>
+                  <div class="nx-row-end">
+                    <button class="btn-launch nx-btn-sm" id="btnSaveTtsEngine">保存并试听</button>
+                  </div>
+                </div>
+
+                <div class="setting-group nx-card-inner">
+                  <h3>大模型接口与热词</h3>
+                  <div class="nx-split-2">
+                    <div>
+                      <label class="nx-field-label">Base URL</label>
+                      <input class="input-field" id="aiBaseUrl" />
+                    </div>
+                    <div>
+                      <label class="nx-field-label">Model ID</label>
+                      <input class="input-field" id="aiModel" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="nx-field-label">API Key（仅存本机）</label>
+                    <input class="input-field" id="aiApiKey" type="password" placeholder="留空保持已保存密钥" />
+                    <div id="aiKeyStatus" class="nx-status-ok"></div>
+                  </div>
+                  <div>
+                    <label class="nx-field-label">专业热词库（逗号分隔，自动纠正语音同音词）</label>
+                    <textarea class="input-field nx-mono-ta" id="aiHotwords" rows="2" placeholder="Antigravity, DeepSeek, MCP, Skill, Agent..."></textarea>
+                  </div>
+                  <div class="nx-row-end">
+                    <button class="btn-launch nx-btn-sm" id="btnSaveAiCfg">保存 AI 配置</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Tab 7: Capabilities & Scripts -->
+          <div class="hub-pane hidden" id="htab-tools">
+            <div class="cap-list" id="capListBox"></div>
+            <div class="setting-group nx-card">
+              <h3>封装本地 PowerShell 工具</h3>
+              <div class="nx-split-2">
+                <input class="input-field" id="stName" placeholder="工具名称" />
+                <input class="input-field" id="stDesc" placeholder="一句话描述（供赛博斯自动调用）" />
+              </div>
+              <textarea class="input-field nx-mono-ta" id="stCmd" rows="2" placeholder="PowerShell 命令..."></textarea>
+              <div class="nx-row-end">
+                <button class="hud-btn accent" id="btnSaveScriptTool">保存工具</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Top-Right Cyber Task Completion Banner -->
+  <div class="task-done-banner" id="taskDoneBanner">
+    <div class="task-done-dot">✓</div>
+    <div style="min-width:0;">
+      <div class="task-done-title" id="taskDoneTitle">任务已完成</div>
+      <div class="task-done-detail" id="taskDoneDetail"></div>
+    </div>
+  </div>
+
+  <!-- VisionOS Liquid-Glass AI Workshop Studio (Gemini 4 + Nano Banana + 3.8 TTS + Preserved Self-Dev / Todos / Turrets / AGY / Shell) -->
+  <div class="ai-command-stage" id="aiCommandStage">
+    <!-- LEFT LIQUID-GLASS RAIL: GEMINI API KEY + SELF-DEV SESSION + MINIMAL TODOS -->
+    <section class="ai-float-left" id="aiLeftPanel">
+      <!-- Official Gemini API Key Card -->
+      <div class="gs-key-card" id="geminiKeyCard">
+        <div class="gs-key-head">
+          <div class="gs-key-title-wrap">
+            <span class="gs-key-dot" id="geminiKeyDot"></span>
+            <span class="gs-key-title">Google Gemini API</span>
+          </div>
+          <button class="gs-mini-btn" id="btnToggleGeminiKeyEdit">配置 Key</button>
+        </div>
+        <div class="gs-key-sub" id="geminiKeySub">官方合规直连 · 密钥仅存本机</div>
+        <div class="gs-key-editor hidden" id="geminiKeyEditor">
+          <input id="geminiKeyInput" type="password" class="gs-input" placeholder="粘贴你的 GEMINI_API_KEY (AIza...)" autocomplete="off" spellcheck="false" />
+          <div class="gs-key-editor-actions">
+            <button class="gs-mini-btn accent" id="btnSaveGeminiKey">保存密钥</button>
+            <button class="gs-mini-btn" id="btnOpenAiStudioKey" title="在浏览器打开 Google AI Studio 获取官方免费 Key">获取 Key ↗</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Multi-Org Prompt Studio & 5-Dept Creator Pipeline Cockpits -->
+      <div class="gs-studio-hub-card">
+        <button type="button" class="gs-studio-launch-btn" id="btnAiOpenOrgStudio" title="打开 Org Studio 多业务组织、部门边界与提示词维护工作台">
+          <b>🏛️ 组织与提示词</b>
+          <small>多部门活边界 · 派活指令</small>
+        </button>
+        <button type="button" class="gs-studio-launch-btn" id="btnAiOpenCreatorStudio" title="打开 Creator Studio 5 部门短视频/图文流水线与故障定位看板">
+          <b>🎬 创作流水线</b>
+          <small>5 部门状态 · 卡点定位</small>
+        </button>
+      </div>
+
+      <!-- Quick AI Apps Strip (populated dynamically from user's AI items) -->
+      <div class="gs-apps-strip hidden" id="aiStudioAppsStrip"></div>
+
+      <!-- Preserved Self-Dev Pinned Session -->
+      <div class="self-dev-pinned" id="selfDevPinnedCard">
+        <div class="sd-head">
+          <span class="sd-title">🛠 专享主舱改装会话</span>
+          <span class="sd-badge" id="selfDevBadge">待命中</span>
+        </div>
+        <div class="sd-meta" id="selfDevSid">CLI · 准备就绪</div>
+        <div class="sd-input-row">
+          <input id="selfDevQuickInput" class="sd-input" placeholder="一句话改主舱功能，回车后台执行…" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="sd-history" id="selfDevHistoryList"></div>
+      </div>
+
+      <!-- Preserved Minimal Todo List -->
+      <div class="gs-todo-box">
+        <div class="gs-todo-head">
+          <span>待办清单</span>
+          <input id="aiQuickTodoInput" class="gs-todo-quick" placeholder="+ 添加待办回车…" autocomplete="off" />
+        </div>
+        <div class="ai-todo-scroll" id="todoList"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT LIQUID-GLASS STUDIO STAGE -->
+    <section class="ai-float-right" id="aiRightPanel">
+      <div class="ai-ghost-bar">
+        <div class="ai-term-tabs" id="aiTermTabs">
+          <button class="ai-term-tab active" data-rtab="gemini-text">✨ 语言创作</button>
+          <button class="ai-term-tab" data-rtab="gemini-banana">🍌 Nano Banana</button>
+          <button class="ai-term-tab" data-rtab="gemini-tts">🎙️ 语音配音</button>
+          <span class="ai-tab-sep"></span>
+          <button class="ai-term-tab" data-rtab="stream"><span class="ai-hdr-dot emerald" id="cyberLed"></span>炮塔流</button>
+          <button class="ai-term-tab" data-rtab="agy">⚡ AGY</button>
+          <button class="ai-term-tab" data-rtab="powershell">&gt;_ PS</button>
+          <button class="ai-term-tab" data-rtab="cmd">CMD</button>
+        </div>
+        <div class="ai-ghost-right-acts">
+          <button class="gs-mini-btn accent" id="btnOpenGeminiUltraWeb" title="在 Edge 无边框独立窗打开 gemini.google.com（直接走你的家庭组 Ultra 会员，0 额外 API 费用）">✨ Gemini Ultra ↗</button>
+          <button class="gs-mini-btn" id="btnExitAiStudio" title="返回干净主页 (Esc)">← 返回主页</button>
+        </div>
+      </div>
+
+      <!-- Tab 1: Gemini 4 Language & Multimodal Creation -->
+      <div class="gs-panel" id="rtab-gemini-text">
+        <div class="gs-toolbar">
+          <select class="gs-select" id="geminiTextModel" title="选择 Gemini 语言模型">
+            <option value="gemini-4-hydrogen">Gemini 4 Hydrogen · 均衡主力</option>
+            <option value="gemini-4-neon">Gemini 4 Neon · 深度创作推理</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite · 极速轻量</option>
+          </select>
+          <div class="gs-pills" id="geminiTextPresets">
+            <button class="gs-pill active" data-sys="">通用助手</button>
+            <button class="gs-pill" data-sys="你是专业的新媒体与品牌文案专家，文风干练有感染力，结构清晰，直接输出可直接使用的成品文案。">爆款文案</button>
+            <button class="gs-pill" data-sys="你是资深全栈架构师与技术写作者，回答精准、直击核心、代码整洁且给出现代最佳实践。">代码架构</button>
+            <button class="gs-pill" data-sys="你是母语级中英双语润色与翻译专家，表达自然地道，保留原意并提升文采。">润色翻译</button>
+          </div>
+          <button class="gs-mini-btn" id="btnGeminiTextNew" title="清空当前多轮上下文">↺ 新对话</button>
+        </div>
+
+        <div class="gs-thread" id="geminiTextThread">
+          <div class="gs-empty-state">
+            <div class="gs-empty-ico">✦</div>
+            <div class="gs-empty-title">Gemini 4 语言创作工坊</div>
+            <div class="gs-empty-sub">支持多轮深度对话、文案润色、脚本策划与本地图片上传识图。配置你的官方 API Key 即可开用。</div>
+          </div>
+        </div>
+
+        <div class="gs-composer">
+          <div class="gs-ref-bar hidden" id="geminiTextRefBar">
+            <img id="geminiTextRefThumb" class="gs-ref-thumb" alt="" />
+            <span id="geminiTextRefName" class="gs-ref-name"></span>
+            <button class="gs-mini-btn" id="btnClearTextRef">×</button>
+          </div>
+          <div class="gs-composer-row">
+            <button class="gs-icon-btn" id="btnPickTextRef" title="附加本地图片用于多模态识图">🖼️</button>
+            <textarea class="gs-textarea" id="geminiTextInput" rows="2" placeholder="输入创作需求、文章草稿或问题（Enter 发送 · Shift+Enter 换行）…"></textarea>
+            <button class="gs-send-btn" id="btnGeminiTextSend">发送</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Nano Banana Image Generation & Multi-Turn Editing -->
+      <div class="gs-panel hidden" id="rtab-gemini-banana">
+        <div class="gs-toolbar wrap">
+          <select class="gs-select" id="bananaModel" title="选择 Nano Banana 生图模型">
+            <option value="gemini-nano-banana-2.1">Nano Banana 2.1 · 推荐主力</option>
+            <option value="gemini-nano-banana-3">Nano Banana 3 · 旗舰 4K (Paid)</option>
+            <option value="gemini-3.1-flash-lite-image">Flash Lite Image · 极速出图</option>
+          </select>
+          <div class="gs-pills" id="bananaRatioPills" title="画幅比例">
+            <button class="gs-pill active" data-ratio="16:9">16:9</button>
+            <button class="gs-pill" data-ratio="1:1">1:1</button>
+            <button class="gs-pill" data-ratio="9:16">9:16</button>
+            <button class="gs-pill" data-ratio="4:3">4:3</button>
+            <button class="gs-pill" data-ratio="3:4">3:4</button>
+            <button class="gs-pill" data-ratio="21:9">21:9</button>
+          </div>
+          <div class="gs-pills" id="bananaSizePills" title="分辨率档位">
+            <button class="gs-pill" data-size="1K">1K</button>
+            <button class="gs-pill active" data-size="2K">2K</button>
+            <button class="gs-pill" data-size="4K">4K</button>
+          </div>
+        </div>
+
+        <div class="gs-banana-body">
+          <div class="gs-banana-stage" id="bananaPreviewArea">
+            <div class="gs-empty-state">
+              <div class="gs-empty-ico">🍌</div>
+              <div class="gs-empty-title">Nano Banana 原生生图与修图</div>
+              <div class="gs-empty-sub">支持文生图、传参考图重绘与多轮对话精修；成品自动保存本地，可一键复制或直设 4K 桌面壁纸。</div>
+            </div>
+          </div>
+          <aside class="gs-banana-gallery">
+            <div class="gs-gallery-head">最近作品</div>
+            <div class="gs-gallery-list" id="bananaGalleryList">
+              <div class="gs-gallery-empty">暂无作品</div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="gs-composer">
+          <div class="gs-ref-bar hidden" id="bananaContextBar">
+            <img id="bananaRefThumb" class="gs-ref-thumb hidden" alt="" />
+            <span id="bananaContextLabel" class="gs-ref-name"></span>
+            <button class="gs-mini-btn" id="btnClearBananaContext">×</button>
+          </div>
+          <div class="gs-composer-row">
+            <button class="gs-icon-btn" id="btnPickBananaRef" title="选择本地参考图（图生图 / 局部风格参考）">🖼️</button>
+            <textarea class="gs-textarea" id="bananaPromptInput" rows="2" placeholder="描述你想生成的画面，或输入修改要求（如：把背景换成雨夜霓虹东京，保持主体不变）…"></textarea>
+            <button class="gs-send-btn banana" id="btnBananaRun">🍌 生成</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Gemini 3.8 TTS Voice / Dubbing Studio -->
+      <div class="gs-panel hidden" id="rtab-gemini-tts">
+        <div class="gs-toolbar wrap">
+          <select class="gs-select" id="ttsModel" title="选择 Gemini 3.8 配音模型">
+            <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS · 高品质</option>
+            <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash Lite TTS · 极速</option>
+          </select>
+          <select class="gs-select" id="ttsVoice" title="选择官方预设音色">
+            <option value="Kore">Kore · 知性清晰女声</option>
+            <option value="Aoede">Aoede · 温柔自然女声</option>
+            <option value="Leda">Leda · 清亮甜美女声</option>
+            <option value="Zephyr">Zephyr · 明快轻盈</option>
+            <option value="Puck">Puck · 活力青春男声</option>
+            <option value="Charon">Charon · 沉稳大气男声</option>
+            <option value="Fenrir">Fenrir · 磁性解说男声</option>
+            <option value="Orus">Orus · 低沉电影旁白</option>
+          </select>
+          <input class="gs-input gs-style-input" id="ttsStyleInput" placeholder="语气风格（可选，如：温柔治愈 / 热血游戏解说 / 欢快）" autocomplete="off" />
+        </div>
+
+        <div class="gs-tts-presets" id="ttsStylePresets">
+          <button class="gs-pill" data-tts-style="">默认自然</button>
+          <button class="gs-pill" data-tts-style="温柔治愈，语速舒缓自然">温柔治愈</button>
+          <button class="gs-pill" data-tts-style="热血激情，充满感染力的游戏高光解说">游戏解说</button>
+          <button class="gs-pill" data-tts-style="沉稳磁性，电影预告片旁白质感">电影旁白</button>
+          <button class="gs-pill" data-tts-style="轻松幽默，欢快活泼的短视频口播">短视频口播</button>
+        </div>
+
+        <div class="gs-tts-compose">
+          <textarea class="gs-textarea gs-tts-area" id="geminiTtsText" rows="4" placeholder="输入需要配音的台词、旁白或文案…"></textarea>
+          <div class="gs-tts-actions">
+            <span class="gs-hint">WAV 无损输出 · 自动保存至本地工坊素材库</span>
+            <button class="gs-send-btn" id="btnGeminiTtsRun">🎙️ 合成配音</button>
+          </div>
+        </div>
+
+        <div class="gs-tts-history-wrap">
+          <div class="gs-gallery-head">配音记录</div>
+          <div class="gs-tts-list" id="ttsHistoryList">
+            <div class="gs-gallery-empty">生成后的配音会显示在这里，支持直接试听与文件台定位</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Preserved Dual-Turret Live Checklist + Kinetic Stream -->
+      <div class="ai-stream-view hidden" id="rtab-stream">
+        <canvas class="cyber-kinetic-canvas" id="cyberKineticCanvas" width="640" height="360"></canvas>
+        <div class="turret-live-deck" id="turretLiveDeck"></div>
+        <div class="cyber-kinetic-stage" id="hackerStreamBox"></div>
+        <span id="aiActiveJobText" class="hidden"></span>
+      </div>
+
+      <!-- Tab 5: Preserved Antigravity App -> CLI Zero-Confirm Bridge & Live Stream Console -->
+      <div class="ai-shell-view hidden" id="rtab-agy">
+        <div class="agy-session-bar">
+          <select class="agy-session-select" id="agySessionSelect" title="选择要免确认续跑的反重力会话（支持 App 桥接与 CLI 会话）">
+            <option value="latest_app|">正在读取反重力会话列表...</option>
+          </select>
+          <button class="ai-preset-chip" id="btnRefreshAgySessions" title="刷新反重力会话列表">↻</button>
+          <span class="agy-engine-pill" id="agyEnginePill">CUA · 检测中</span>
+        </div>
+        <div class="ai-shell-output" id="agyStreamOut">
+          <div class="sh-line sys">⚡ 选择上方反重力 App 或 CLI 会话，直接输入指令回车即可免切窗、免确认后台续跑，所有实时流同步显示于此与炮塔流</div>
+        </div>
+        <div class="ai-shell-prompt-row">
+          <span class="ai-shell-cwd" style="color:#c4b5fd;">AGY&gt;</span>
+          <input class="ai-shell-input" id="agyPromptInput" placeholder="输入续跑指令回车 → 免确认后台运行（也可语音说「续跑反重力…」）" autocomplete="off" spellcheck="false" />
+        </div>
+      </div>
+
+      <!-- Tab 6/7: Preserved Embedded Interactive PowerShell / CMD Terminal -->
+      <div class="ai-shell-view hidden" id="rtab-shell">
+        <div class="ai-shell-presets" id="shellPresets">
+          <button class="ai-preset-chip" data-scmd="Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -ne $null } | Select-Object Name,@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize">💾 查磁盘空间</button>
+          <button class="ai-preset-chip" data-scmd="Test-Connection 223.5.5.5 -Count 2 | Select-Object Address,ResponseTime | Format-Table -AutoSize">🌐 测网速延迟</button>
+          <button class="ai-preset-chip" data-scmd="Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 ProcessName,@{n='MB';e={[math]::Round($_.WorkingSet64/1MB,0)}} | Format-Table -AutoSize">📊 内存 Top 8</button>
+          <button class="ai-preset-chip" data-scmd="ipconfig | findstr /i IPv4">📡 查本机 IP</button>
+          <button class="ai-preset-chip" data-scmd="dir">📂 列出当前目录</button>
+        </div>
+        <div class="ai-shell-output" id="embeddedShellOut">
+          <div class="sh-line sys">⚡ 内嵌终端已就绪 —— 直接输命令回车执行，或**直接输入中文**由 Gemini 生成安全执行策略（先看风险评估，确认后再执行）</div>
+        </div>
+        <div class="shell-strategy-card hidden" id="shellStrategyCard"></div>
+        <div class="ai-shell-prompt-row">
+          <span class="ai-shell-cwd" id="embeddedShellPrompt">PS ~&gt;</span>
+          <input class="ai-shell-input" id="embeddedShellInput" placeholder="输入命令或中文需求（中文自动走 Gemini 安全策略分析）..." autocomplete="off" spellcheck="false" />
+          <button class="ai-preset-chip" id="btnGeminiStrategy" title="强制用 Gemini 分析并生成安全执行策略">✨ Gemini</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Ultra-Minimal Floating Cyberpunk Voice Wave (Alt+V) -->
+  <div class="modal-backdrop voice-backdrop" id="copilotModal">
+    <div class="voice-minimal-wrap" id="copilotCard">
+      <!-- Pure Living Voice Wave Bar -->
+      <div class="voice-wave-capsule" id="copilotVoiceDeck">
+        <div class="voice-wave-canvas-hit" id="btnVoiceOrb" title="点击开始/停止收音（开口即打断播报）">
+          <div class="voice-live-badge" id="voiceLiveBadge"><span class="vlb-dot"></span><span id="voiceLiveLabel">点击声波说话</span></div>
+          <canvas id="copilotReactorCanvas" width="760" height="86"></canvas>
+        </div>
+        <div class="voice-input-strip">
+          <input class="voice-clean-input" id="copilotInput" placeholder="说一句话，实时出字；满意按回车直接发..." autocomplete="off" />
+          <button class="voice-send-btn" id="btnCopilotSend" title="发送 (Enter)">↵</button>
+          <span class="voice-strip-sep"></span>
+          <button class="voice-tiny-ico" id="btnResetCopilotChat" title="新对话（清空上下文记忆）">↺</button>
+          <button class="voice-tiny-ico" id="btnToggleTts" title="语音播报开关">🔊</button>
+          <button class="voice-tiny-ico" id="btnCloseCopilot" title="关闭 (Esc)">×</button>
+        </div>
+      </div>
+
+      <!-- Hidden compatibility holders -->
+      <span id="voiceStatusText" class="hidden"></span>
+      <span id="voiceOrbIcon" class="hidden"></span>
+      <span id="copilotMicDb" class="hidden"></span>
+      <span id="copilotModelBadge" class="hidden"></span>
+
+      <!-- Concurrent Background Task Status Chips (Live Planning / Running / Done -> Auto-Fade) -->
+      <div class="voice-job-chips hidden" id="copilotJobChips"></div>
+
+      <!-- Sleek Auto-Fading Conversation Subtitles (Memory Persists Silently in Background) -->
+      <div class="voice-thread hidden" id="copilotThread"></div>
+
+      <!-- Compact Plan Confirmation Card (Appears ONLY when DeepSeek proposes actions) -->
+      <div class="plan-box hidden" id="copilotPlanBox">
+        <div class="plan-speech" id="copilotReplySpeech"></div>
+        <div class="plan-steps" id="copilotPlanSteps"></div>
+        <div class="plan-actions" id="copilotPlanActions">
+          <button class="btn-launch" id="btnConfirmPlan" style="padding:8px 20px;font-size:13.5px;">✅ 确认执行</button>
+          <button class="hud-btn" id="btnCancelPlan" style="padding:8px 16px;font-size:13px;">取消</button>
+        </div>
+      </div>
+      <div class="exec-log-box hidden" id="copilotExecLog"></div>
+    </div>
+  </div>
+
+  <!-- ImmersiveDeck Mission Control (Win+Tab / Double-Alt) -->
+  <div class="modal-backdrop" id="overviewModal">
+    <div class="overview-card" id="overviewCard">
+      <div class="overview-hdr">
+        <div class="ov-hdr-left">
+          <div class="ov-hdr-title">
+            <span>全景切换</span>
+            <span class="ov-count-pill" id="ovCountPill">0</span>
+          </div>
+          <div class="mode-strip" id="overviewModeStrip" style="margin-top:0;"></div>
+        </div>
+        <div class="ov-hdr-right">
+          <button class="sht-btn" id="btnOverviewHome">回到主舱</button>
+          <button class="sht-btn" id="btnOverviewConfig">配白名单</button>
+          <button class="modal-close" id="btnCloseOverview" title="关闭 (ESC)">×</button>
+        </div>
+      </div>
+      <div class="overview-body" id="overviewBody"></div>
+      <div class="ov-desktop-dock" id="ovDesktopDock">
+        <div class="ov-desktop-strip" id="ovDesktopStrip"></div>
+      </div>
+      <div class="overview-foot">
+        <div class="sf-left">
+          <span><kbd>←→↑↓</kbd> / <kbd>Tab</kbd> 选窗口</span>
+          <span><kbd>↵</kbd> 立即切换</span>
+          <span><kbd>Del</kbd> 关闭窗口</span>
+        </div>
+        <div class="sf-right">
+          <span><kbd>Alt+1/2/3</kbd> 秒切桌面</span>
+          <span><kbd>Win+Tab</kbd> 切换窗口</span>
+          <span><kbd>ESC</kbd> / 点空白关闭</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Spotlight Command Center (Win / Win+Q / Ctrl+K / Ctrl+H) -->
+  <div class="modal-backdrop" id="searchModal">
+    <div class="search-card" id="searchCard">
+      <div class="search-input-wrap">
+        <span class="search-lead-ico">⌕</span>
+        <input class="search-spotlight-input" id="quickSearchInput" placeholder="搜索运行窗口、游戏、历史剧集、系统设置，或直接吩咐赛博斯..." autocomplete="off" spellcheck="false" />
+        <kbd class="search-esc-kbd">ESC</kbd>
+      </div>
+      <div class="search-tabs-bar" id="searchTabsBar">
+        <button class="search-tab active" data-stab="overview">概览</button>
+        <button class="search-tab" data-stab="running">运行中 <span class="stab-cnt" id="stabCntRunning"></span></button>
+        <button class="search-tab" data-stab="games">游戏 <span class="stab-cnt" id="stabCntGames"></span></button>
+        <button class="search-tab" data-stab="web">影音视频 <span class="stab-cnt" id="stabCntWeb"></span></button>
+        <button class="search-tab" data-stab="history">历史 <span class="stab-cnt" id="stabCntHistory"></span></button>
+        <button class="search-tab" data-stab="apps">应用与系统</button>
+      </div>
+      <div class="search-history-toolbar hidden" id="searchHistoryToolbar">
+        <div class="history-filter-row" id="historyFilterRow">
+          <button class="history-filter-pill active" data-hfilter="all">全部</button>
+          <button class="history-filter-pill" data-hfilter="video">🎬 影音追剧</button>
+          <button class="history-filter-pill" data-hfilter="web">🌐 其它网页</button>
+        </div>
+        <div class="sht-right">
+          <button class="sht-btn" id="btnHistoryRestore">↻ 恢复上次网页</button>
+          <button class="sht-btn danger" id="btnHistoryClearAll">清空全部</button>
+        </div>
+      </div>
+      <div class="search-results" id="quickSearchResults"></div>
+      <div class="search-foot">
+        <div class="sf-left">
+          <span><kbd>Tab</kbd> 切分类</span>
+          <span><kbd>↑↓</kbd> 选择</span>
+          <span><kbd>↵</kbd> 直达</span>
+        </div>
+        <div class="sf-right">
+          <span><kbd>Win</kbd> / <kbd>Ctrl+K</kbd> 控制台</span>
+          <span><kbd>Ctrl+H</kbd> 直达历史</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Running-Window Hover Snapshot Preview Popover -->
+  <div class="dock-preview-pop" id="dockPreviewPop">
+    <div class="dp-thumb-wrap" id="dpThumbWrap">
+      <img class="dp-thumb hidden" id="dpThumbImg" alt="" />
+      <div class="dp-fallback" id="dpFallback">正在生成实时快照...</div>
+    </div>
+    <div class="dp-meta">
+      <div style="min-width:0;flex:1;">
+        <div class="dp-title" id="dpTitle"></div>
+        <div class="dp-sub" id="dpSub"></div>
+      </div>
+      <button class="dp-close" id="dpCloseBtn">×</button>
+    </div>
+  </div>
+
+  <!-- Song-Story Driven Full-Screen Atmospheric Impact Layer (Optional Opt-In via ✦) -->
+  <div class="music-album-veil hidden" id="musicAlbumVeil"></div>
+  <div class="music-vibe-veil hidden" id="musicVibeVeil"></div>
+  <canvas class="music-vibe-canvas hidden" id="musicVibeCanvas"></canvas>
+
+  <!-- Center-Stage Translucent Ambient Lyrics Backdrop (Toggled via ⤢ on Music Bar, Persisted!) -->
+  <div class="music-center-backdrop hidden" id="musicCenterBackdrop">
+    <div class="mcb-aura" id="mcbAura"></div>
+    <div class="mcb-track-tag" id="mcbTrackTag"></div>
+    <div class="mcb-lyric-prev" id="mcbLyricPrev"></div>
+    <div class="mcb-lyric-now" id="mcbLyricNow"></div>
+    <div class="mcb-lyric-next" id="mcbLyricNext"></div>
+    <canvas class="mcb-wave-canvas" id="mcbWaveCanvas" width="520" height="54"></canvas>
+    <!-- Whisper-Faint Rotating Song Backstory & Real NetEase Hot Comments (Opt-In via ✦) -->
+    <div class="music-story-ribbon hidden" id="musicStoryAside">
+      <div class="ms-tag" id="msEraTag">✦ 歌曲故事</div>
+      <p class="ms-text" id="msStoryText"></p>
+      <div class="ms-mood" id="msMoodLine"></div>
+    </div>
+  </div>
+
+  <!-- Frameless Floating Cyberpunk Music & Synced Kinetic Lyrics HUD (Auto-appears when QQMusic/NetEase plays!) -->
+  <div class="music-float-hud hidden" id="musicFloatHud">
+    <div class="mf-vol-pop" id="mfVolPop">
+      <span id="mfVolIcon">🔊</span>
+      <div class="mf-vol-track"><div class="mf-vol-fill" id="mfVolFill" style="width:50%"></div></div>
+      <span class="mf-vol-pct" id="mfVolPct">50%</span>
+    </div>
+    <div class="mf-lyrics" id="mfCornerLyrics">
+      <div class="mf-lyric-now" id="mfLyricNow"></div>
+      <div class="mf-lyric-next" id="mfLyricNext"></div>
+    </div>
+    <div class="mf-scope-pill hidden" id="musicScopeBadge" title="当前已锁定播放范围，点击 × 清空并恢复随机播放">
+      <span class="mf-scope-lock">🔒</span>
+      <span class="mf-scope-txt" id="musicScopeTxt"></span>
+      <button class="mf-scope-clear" id="btnClearMusicScope" title="清空限制，恢复随机播放">×</button>
+    </div>
+    <div class="mf-bar">
+      <div class="mf-vinyl" id="mfVinyl">
+        <span class="mf-vinyl-core"></span>
+      </div>
+      <div class="mf-meta" id="mfMeta" title="点击打开音乐软件">
+        <div class="mf-title" id="mfTitle"></div>
+        <div class="mf-artist" id="mfArtist"></div>
+      </div>
+      <div class="mf-eq" id="mfEq">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="mf-ctrls">
+        <button class="mf-btn" data-media-act="prev" title="上一首">⏮</button>
+        <button class="mf-btn" data-media-act="play_pause" id="mfPlayBtn" title="播放/暂停">⏯</button>
+        <button class="mf-btn" data-media-act="next" title="下一首">⏭</button>
+        <button class="mf-btn mf-fav-btn" id="btnFavMusic" title="收藏当前歌曲到「喜欢」歌单">♡</button>
+        <button class="mf-btn mf-mute-btn" id="btnMuteMusicOnly" title="单独静音 / 恢复音乐（不影响其他软件声音）">🔊</button>
+        <button class="mf-btn mf-story-btn" id="btnToggleMusicStory" title="开启/关闭歌曲背景故事与意境氛围特效">✦</button>
+        <button class="mf-btn" id="btnToggleMusicCenter" title="放大为居中半透明歌词背景 / 缩回右下角">⤢</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas class="dock-audio-canvas" id="dockAudioCanvas"></canvas>
+  <canvas id="shatterCanvas"></canvas>
+  <div class="toast" id="toast"></div>
+
+  <!-- Topmost Power Popover (direct child of body so it ALWAYS floats above AI side panels & modals!) -->
+  <div class="power-popover hidden" id="powerPopover">
+    <div class="power-pop-head">电源控制</div>
+    <button class="power-item" data-power="interstellar_lock">
+      <span class="pwr-ico">🖼️</span>
+      <span class="pwr-body"><b>沉浸锁屏</b><small>Alt+L · 纯净 4K 动态壁纸锁屏</small></span>
+    </button>
+    <button class="power-item" data-power="preview_boot_warp">
+      <span class="pwr-ico">🌌</span>
+      <span class="pwr-body"><b>预览星际开机动画</b><small>星际穿越虫洞入场效果</small></span>
+    </button>
+    <div class="power-sep"></div>
+    <button class="power-item" data-power="quit_deck">
+      <span class="pwr-ico">🚪</span>
+      <span class="pwr-body"><b>退出主舱</b><small>自动恢复原生任务栏与 Alt+Tab</small></span>
+    </button>
+    <button class="power-item danger" data-power="quit_and_restore_windows" data-confirm="true">
+      <span class="pwr-ico">🪟</span>
+      <span class="pwr-body"><b>彻底退回原生 Windows</b><small>退出全部接管并关闭自启（再点确认）</small></span>
+    </button>
+    <div class="power-sep"></div>
+    <button class="power-item" data-power="lock">
+      <span class="pwr-ico">🔒</span>
+      <span class="pwr-body"><b>系统锁屏</b><small>锁定 Windows 会话 (Win+L)</small></span>
+    </button>
+    <button class="power-item" data-power="sleep">
+      <span class="pwr-ico">🌙</span>
+      <span class="pwr-body"><b>睡眠</b><small>保持应用 · 低功耗待机</small></span>
+    </button>
+    <div class="power-sep"></div>
+    <button class="power-item danger" data-power="restart" data-confirm="true">
+      <span class="pwr-ico">🔄</span>
+      <span class="pwr-body"><b>重启电脑</b><small>点击后再次确认</small></span>
+    </button>
+    <button class="power-item danger" data-power="shutdown" data-confirm="true">
+      <span class="pwr-ico">⏻</span>
+      <span class="pwr-body"><b>关机</b><small>点击后再次确认</small></span>
+    </button>
+  </div>
+
+  <!-- Sleek VisionOS Liquid-Glass Custom Context Menu (replaces default browser Print/Share menu) -->
+  <div id="deckContextMenu" class="deck-ctx-menu hidden" role="menu" aria-label="主舱快捷菜单">
+    <div class="deck-ctx-desks" id="deckCtxDesks"></div>
+    <div class="deck-ctx-sep"></div>
+    <button type="button" class="deck-ctx-item" data-ctx="wallpaper">
+      <span class="ctx-ico">🖼️</span><span class="ctx-label">更换壁纸</span><kbd>4K</kbd>
+    </button>
+    <button type="button" class="deck-ctx-item" data-ctx="toggle_wp_mute" id="ctxItemWpMute">
+      <span class="ctx-ico">🔇</span><span class="ctx-label">壁纸声音</span><kbd id="ctxWpMuteTag">静音</kbd>
+    </button>
+    <button type="button" class="deck-ctx-item" data-ctx="toggle_home_view" id="ctxItemHomeView">
+      <span class="ctx-ico">✦</span><span class="ctx-label" id="ctxHomeViewLabel">切换应用大厅</span>
+    </button>
+    <button type="button" class="deck-ctx-item" data-ctx="cyberus">
+      <span class="ctx-ico">🎙️</span><span class="ctx-label">召唤赛博斯</span><kbd>Alt+V</kbd>
+    </button>
+    <div class="deck-ctx-sep"></div>
+    <div class="deck-ctx-hz-row">
+      <button type="button" class="deck-ctx-hz-btn" data-ctx="hz_4k">4K · 160Hz</button>
+      <button type="button" class="deck-ctx-hz-btn" data-ctx="hz_320">1080P · 320Hz</button>
+    </div>
+    <div class="deck-ctx-sep"></div>
+    <button type="button" class="deck-ctx-item" data-ctx="lock">
+      <span class="ctx-ico">🔒</span><span class="ctx-label">沉浸锁屏</span><kbd>Alt+L</kbd>
+    </button>
+    <button type="button" class="deck-ctx-item" data-ctx="settings">
+      <span class="ctx-ico">⚙️</span><span class="ctx-label">主舱设置</span><kbd>Tab</kbd>
+    </button>
+  </div>
+
+  <!-- Interstellar / Gargantua Warp Boot Overlay (Boot & Windows Unlock only) -->
+  <div id="interstellarBootOverlay" class="interstellar-boot-overlay hidden" role="presentation">
+    <canvas id="interstellarBootCanvas"></canvas>
+    <div class="interstellar-boot-copy">
+      <div class="interstellar-boot-title" id="interstellarBootTitle">星际主舱</div>
+      <div class="interstellar-boot-sub" id="interstellarBootSub">你好，主人</div>
+    </div>
+  </div>
+
+  <!-- Pure 4K Wallpaper Immersive Lock Screen with VisionOS Floating Glass PIN Capsule -->
+  <div id="interstellarLockOverlay" class="interstellar-lock-overlay hidden" role="dialog" aria-modal="true" aria-label="沉浸锁屏">
+    <video id="interstellarLockVideo" class="ist-lock-bg-media" autoplay loop muted playsinline></video>
+    <img id="interstellarLockImg" class="ist-lock-bg-media" alt="" />
+    <div class="ist-lock-vignette"></div>
+
+    <div class="ist-lock-top-bar">
+      <button type="button" class="ist-ghost-btn" id="btnInterstellarWinLock">系统锁屏 (Win+L)</button>
+    </div>
+
+    <div class="ist-lock-layout">
+      <div class="ist-lock-header">
+        <div class="ist-lock-clock" id="interstellarLockClock">00:00</div>
+        <div class="ist-lock-date" id="interstellarLockDate"></div>
+        <div class="ist-lock-music hidden" id="interstellarLockMusic"></div>
+      </div>
+
+      <div class="ist-lock-footer">
+        <div class="ist-capsule-wrap" id="lockCapsuleWrap">
+          <form class="ist-glass-pin-pill" id="lockPinForm" autocomplete="off">
+            <span class="ist-pill-lock-ico" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            </span>
+            <input type="password" inputmode="numeric" maxlength="8" id="lockPinInput" class="ist-glass-pin-input" placeholder="输入密码" aria-label="输入锁屏密码" />
+            <button type="submit" class="ist-glass-pin-go" id="btnLockPinSubmit" aria-label="解锁">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+            </button>
+          </form>
+
+          <div class="ist-quick-unlock hidden" id="interstellarQuickUnlockWrap">
+            <button type="button" class="ist-glass-enter-pill" id="btnInterstellarQuickUnlock">点击或按回车进入桌面</button>
+            <button type="button" class="ist-glass-sub-pill" id="btnLockInlineSetPin">设置锁屏密码</button>
+          </div>
+
+          <div class="ist-pin-status" id="interstellarPinStatus"></div>
+        </div>
+
+        <div class="ist-standby-hint hidden" id="interstellarStandbyHint">轻触屏幕或按任意键输入密码</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified VisionOS System Monitor, Per-App Audio Mixer & Tray Residents Cockpit (Alt+G) -->
+  <div class="sysmon-backdrop" id="sysmonModal" role="dialog" aria-modal="true" aria-labelledby="sysmonTitle">
+    <div class="sysmon-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot"></div>
+          <div>
+            <h2 id="sysmonTitle">系统监控与混音台</h2>
+            <div class="sm-sub" id="smHeaderSub">实时硬件遥测 · WASAPI 分应用混音 · 智能进程树与后台托盘</div>
+          </div>
+          <kbd class="sm-kbd">Alt+G</kbd>
+        </div>
+        <div class="sm-head-right">
+          <button type="button" class="hud-btn" id="btnSmRefresh" title="立即刷新">↻ 刷新</button>
+          <button type="button" class="hud-btn" id="btnSmRestartExplorer" title="当 Windows 任务栏或文件夹卡死时，安全重启 explorer.exe">🔄 重启资源管理器</button>
+          <button type="button" class="hud-btn" id="btnSmNativeTaskmgr" title="打开 Windows 原生任务管理器兜底">原生任务管理器</button>
+          <button type="button" class="modal-close" id="btnCloseSysmon" aria-label="关闭">×</button>
+        </div>
+      </header>
+
+      <section class="sm-telemetry-grid" aria-label="实时硬件性能">
+        <div class="sm-stat-card is-cpu">
+          <div class="sm-stat-top">
+            <span class="sm-stat-lbl">CPU 处理器</span>
+            <strong class="sm-stat-val" id="smCpuVal">--%</strong>
+          </div>
+          <div class="sm-stat-meta" id="smCpuMeta">正在采样...</div>
+          <svg class="sm-spark" id="smCpuSpark" viewBox="0 0 180 38" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="sm-stat-card is-mem">
+          <div class="sm-stat-top">
+            <span class="sm-stat-lbl">内存 RAM</span>
+            <strong class="sm-stat-val" id="smMemVal">--%</strong>
+          </div>
+          <div class="sm-stat-meta" id="smMemMeta">-- / -- GB</div>
+          <svg class="sm-spark" id="smMemSpark" viewBox="0 0 180 38" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="sm-stat-card is-gpu">
+          <div class="sm-stat-top">
+            <span class="sm-stat-lbl">GPU 显卡</span>
+            <strong class="sm-stat-val" id="smGpuVal">--%</strong>
+          </div>
+          <div class="sm-stat-meta" id="smGpuMeta">检测 NVIDIA GPU...</div>
+          <svg class="sm-spark" id="smGpuSpark" viewBox="0 0 180 38" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="sm-stat-card is-net">
+          <div class="sm-stat-top">
+            <span class="sm-stat-lbl">实时网络</span>
+            <strong class="sm-stat-val" id="smNetVal">--</strong>
+          </div>
+          <div class="sm-stat-meta" id="smNetMeta">↓ 0 KB/s · ↑ 0 KB/s</div>
+          <svg class="sm-spark" id="smNetSpark" viewBox="0 0 180 38" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+      </section>
+
+      <div class="sm-body-grid">
+        <!-- Left Column: Audio Mixer + Output Device + Background Tray Residents -->
+        <div class="sm-left-col">
+          <section class="sm-card" aria-label="分应用音量混音器">
+            <div class="sm-card-head">
+              <h3>🔊 音量混音与输出</h3>
+              <span class="sm-badge" id="smMixerCount">WASAPI</span>
+            </div>
+            <div class="sm-master-box">
+              <button type="button" class="sm-mute-btn" id="smMasterMuteBtn" title="切换系统静音" aria-label="切换系统静音">🔊</button>
+              <div class="sm-slider-wrap">
+                <div class="sm-slider-head">
+                  <label for="smMasterRange">系统主音量</label>
+                  <span class="sm-vol-num" id="smMasterVal">50%</span>
+                </div>
+                <input type="range" id="smMasterRange" class="sm-range" min="0" max="100" step="1" value="50" />
+              </div>
+            </div>
+            <div class="sm-dev-strip" id="smAudioDevStrip"></div>
+            <div class="sm-mixer-list" id="smMixerList">
+              <div class="sm-empty">正在读取活跃音频通道...</div>
+            </div>
+          </section>
+
+          <section class="sm-card" aria-label="后台托盘驻留应用">
+            <div class="sm-card-head">
+              <h3>🛰️ 后台托盘驻留</h3>
+              <span class="sm-badge" id="smTrayCount">0</span>
+            </div>
+            <div class="sm-tray-list" id="smTrayList">
+              <div class="sm-empty">暂无最小化到后台托盘的桌面应用</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Column: Smart Grouped Process Tree + Startup Apps Manager -->
+        <section class="sm-card sm-right-col" aria-label="进程树与开机自启管理">
+          <div class="sm-right-tabs" id="smRightTabs" role="tablist">
+            <button type="button" class="sm-rtab active" role="tab" aria-selected="true" data-sm-rtab="procs">⚙ 进程树管理</button>
+            <button type="button" class="sm-rtab" role="tab" aria-selected="false" data-sm-rtab="startup">🚀 开机自启 <span class="sm-rtab-cnt" id="smStartupBadge">--</span></button>
+            <button type="button" class="sm-rtab" role="tab" aria-selected="false" data-sm-rtab="ports">🌐 网络与端口 <span class="sm-rtab-cnt" id="smPortsBadge">--</span></button>
+          </div>
+
+          <div class="sm-rtab-pane" id="smPaneProcs">
+            <div class="sm-proc-toolbar">
+              <div class="sm-filter-pills" id="smProcFilters">
+                <button type="button" class="sm-fpill active" data-smf="all">全部</button>
+                <button type="button" class="sm-fpill" data-smf="foreground">前台窗口</button>
+                <button type="button" class="sm-fpill" data-smf="tray">后台托盘</button>
+                <button type="button" class="sm-fpill" data-smf="background">后台进程</button>
+                <button type="button" class="sm-fpill" data-smf="system">系统</button>
+              </div>
+              <input type="search" class="sm-search-input" id="smProcSearch" placeholder="筛选应用或进程名..." aria-label="筛选应用或进程名" />
+            </div>
+
+            <div class="sm-table-wrap" role="region" aria-labelledby="smProcCaption" tabindex="0">
+              <table class="sm-table" id="smProcTable">
+                <caption id="smProcCaption" class="sr-only">按应用智能聚合的系统进程列表</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" data-type="string" data-col="name">
+                      <button type="button" commandfor="smProcTable" command="--sort" aria-description="Sortable">
+                        应用 / 进程树 <span class="sm-sort-ico" aria-hidden="true"></span>
+                      </button>
+                    </th>
+                    <th scope="col" data-type="number" data-col="cpu">
+                      <button type="button" commandfor="smProcTable" command="--sort" aria-description="Sortable">
+                        CPU <span class="sm-sort-ico" aria-hidden="true"></span>
+                      </button>
+                    </th>
+                    <th scope="col" data-type="number" data-col="mem" aria-sort="descending">
+                      <button type="button" commandfor="smProcTable" command="--sort" aria-description="Sortable">
+                        内存 <span class="sm-sort-ico" aria-hidden="true"></span>
+                      </button>
+                    </th>
+                    <th scope="col" class="sm-col-act">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="smProcTbody"></tbody>
+              </table>
+              <div id="smProcStatus" role="status" class="sr-only"></div>
+            </div>
+          </div>
+
+          <div class="sm-rtab-pane hidden" id="smPaneStartup">
+            <div class="sm-proc-toolbar">
+              <div class="sm-filter-pills" id="smStartupFilters">
+                <button type="button" class="sm-fpill active" data-smstf="all">全部</button>
+                <button type="button" class="sm-fpill" data-smstf="enabled">已启用</button>
+                <button type="button" class="sm-fpill" data-smstf="disabled">已禁用</button>
+              </div>
+              <input type="search" class="sm-search-input" id="smStartupSearch" placeholder="搜索开机启动项..." aria-label="搜索开机启动项" />
+            </div>
+            <div class="sm-startup-list" id="smStartupList">
+              <div class="sm-empty">正在读取 Windows 开机启动项与后台服务...</div>
+            </div>
+          </div>
+
+          <div class="sm-rtab-pane hidden" id="smPanePorts">
+            <div class="sm-proc-toolbar">
+              <div class="sm-filter-pills" id="smPortsFilters">
+                <button type="button" class="sm-fpill active" data-smpf="all">全部</button>
+                <button type="button" class="sm-fpill" data-smpf="LISTEN">监听 LISTEN</button>
+                <button type="button" class="sm-fpill" data-smpf="ESTABLISHED">已连接</button>
+                <button type="button" class="sm-fpill" data-smpf="UDP">UDP</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="search" class="sm-search-input" id="smPortsSearch" placeholder="搜端口号 (如 3000) 或进程..." aria-label="搜端口号或进程" />
+                <button type="button" class="sm-mini-btn" id="btnSmPortsRefresh" title="刷新端口">↻</button>
+              </div>
+            </div>
+            <div class="sm-table-wrap" role="region" aria-label="网络端口与连接进程" tabindex="0">
+              <table class="sm-table" id="smPortsTable">
+                <thead>
+                  <tr>
+                    <th scope="col">协议 / 状态</th>
+                    <th scope="col">本地端口</th>
+                    <th scope="col">远端地址</th>
+                    <th scope="col">所属进程</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="smPortsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. VisionOS Instant File Hub (Alt+E · Spacebar QuickLook · Fast Search · Disk Radar) -->
+  <div class="sysmon-backdrop" id="fileHubModal" role="dialog" aria-modal="true" aria-labelledby="fhTitle">
+    <div class="sysmon-panel fh-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#60a5fa,#a78bfa)"></div>
+          <div>
+            <h2 id="fhTitle">极速文件台</h2>
+            <div class="sm-sub">按空格键（Space）秒预览图文/视频/代码 · 回车进入 · Delete 移入回收站</div>
+          </div>
+          <kbd class="sm-kbd">Alt+E</kbd>
+        </div>
+        <div class="sm-head-right">
+          <button type="button" class="hud-btn" id="btnFhMkdir">+ 新建文件夹</button>
+          <button type="button" class="hud-btn" id="btnFhRadar">📡 磁盘雷达</button>
+          <button type="button" class="hud-btn" id="btnFhOpenExplorer" title="在 Windows 原生资源管理器打开当前目录">🪟 原生打开</button>
+          <button type="button" class="modal-close" id="btnCloseFileHub" aria-label="关闭">×</button>
+        </div>
+      </header>
+
+      <div class="fh-toolbar">
+        <div class="fh-nav-btns">
+          <button type="button" class="sm-mini-btn" id="btnFhBack" title="后退">←</button>
+          <button type="button" class="sm-mini-btn" id="btnFhUp" title="上一级目录">↑</button>
+        </div>
+        <div class="fh-crumbs" id="fhCrumbs"></div>
+        <input type="search" class="sm-search-input fh-search" id="fhSearchInput" placeholder="秒搜当前目录文件（回车全盘常用目录搜）..." aria-label="搜索文件" />
+      </div>
+
+      <div class="fh-body">
+        <aside class="fh-sidebar">
+          <div class="fh-side-title">常用位置</div>
+          <div class="fh-pins" id="fhPins"></div>
+          <div class="fh-side-title" style="margin-top:14px;">本地磁盘</div>
+          <div class="fh-drives" id="fhDrives"></div>
+        </aside>
+        <main class="fh-main">
+          <div class="fh-list" id="fhList" tabindex="0"></div>
+          <div class="fh-radar hidden" id="fhRadarPane"></div>
+        </main>
+      </div>
+
+      <!-- macOS QuickLook Spacebar Preview Overlay -->
+      <div class="fh-quicklook hidden" id="fhQuickLook" role="dialog" aria-label="空格快速预览">
+        <div class="fh-ql-card">
+          <div class="fh-ql-head">
+            <strong id="fhQlName">预览</strong>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" class="sm-mini-btn" id="btnFhQlOpen">默认程序打开</button>
+              <button type="button" class="sm-mini-btn" id="btnFhQlClose">关闭 (Space / Esc)</button>
+            </div>
+          </div>
+          <div class="fh-ql-body" id="fhQlBody"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. VisionOS Control Center (Wi-Fi · Bluetooth Battery · Power Mode · Hardware Mic Mute) -->
+  <div class="sysmon-backdrop" id="controlCenterModal" role="dialog" aria-modal="true" aria-labelledby="ccTitle">
+    <div class="sysmon-panel cc-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#34d399,#38bdf8)"></div>
+          <div>
+            <h2 id="ccTitle">快捷控制中心</h2>
+            <div class="sm-sub">Wi-Fi 网络 · 蓝牙外设电量 · Windows 电源模式 · 麦克风硬件静音</div>
+          </div>
+        </div>
+        <div class="sm-head-right">
+          <button type="button" class="hud-btn" id="btnCcRefresh">↻ 刷新</button>
+          <button type="button" class="modal-close" id="btnCloseControlCenter" aria-label="关闭">×</button>
+        </div>
+      </header>
+
+      <div class="cc-top-grid">
+        <button type="button" class="cc-tile" id="btnCcMicToggle">
+          <span class="cc-tile-ico" id="ccMicIco">🎙</span>
+          <div class="cc-tile-meta">
+            <b>麦克风状态</b>
+            <small id="ccMicSub">检测中...</small>
+          </div>
+          <span class="cc-pill" id="ccMicPill">--</span>
+        </button>
+
+        <div class="cc-tile cc-power-tile">
+          <div class="cc-tile-meta" style="width:100%;">
+            <b>⚡ Windows 电源性能模式</b>
+            <div class="cc-power-seg" id="ccPowerSeg">
+              <button type="button" class="cc-pbtn" data-pmode="eco">🍃 最佳能效</button>
+              <button type="button" class="cc-pbtn" data-pmode="balanced">⚖ 平衡</button>
+              <button type="button" class="cc-pbtn" data-pmode="performance">🚀 最佳性能</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cc-bottom-grid">
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <h3>📶 Wi-Fi 网络</h3>
+            <span class="sm-badge" id="ccWifiBadge">检测中</span>
+          </div>
+          <div class="cc-list" id="ccWifiList"></div>
+        </section>
+
+        <section class="sm-card">
+          <div class="sm-card-head">
+            <h3>🔵 蓝牙外设与电量</h3>
+            <button type="button" class="sm-mini-btn" id="btnCcOpenBtSys">系统配对</button>
+          </div>
+          <div class="cc-list" id="ccBtList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. VisionOS System Notification Center Drawer + Live Glass Toast Stack -->
+  <div class="notif-live-stack" id="liveNotifStack" aria-live="polite"></div>
+  <div class="sysmon-backdrop notif-backdrop" id="notifModal" role="dialog" aria-modal="true" aria-labelledby="notifTitle">
+    <div class="notif-drawer">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#fbbf24,#f472b6)"></div>
+          <div>
+            <h2 id="notifTitle">通知中心</h2>
+            <div class="sm-sub" id="notifDndSub">实时收纳 Windows 系统与应用通知</div>
+          </div>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseNotif" aria-label="关闭">×</button>
+      </header>
+      <div class="notif-actions-row">
+        <button type="button" class="sm-switch-btn" id="btnNotifDndToggle" role="switch" aria-checked="false">🔕 免打扰：关</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="sm-mini-btn" id="btnNotifRefresh">↻ 刷新</button>
+          <button type="button" class="sm-mini-btn" id="btnNotifMarkRead">全部已读</button>
+        </div>
+      </div>
+      <div class="notif-list" id="notifList">
+        <div class="sm-empty">正在读取系统通知...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. VisionOS Visual Window Snap HUD (Alt+W · 14 Layouts for 4K Displays) -->
+  <div class="sysmon-backdrop" id="snapHudModal" role="dialog" aria-modal="true" aria-labelledby="snapHudTitle">
+    <div class="sysmon-panel snap-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#38bdf8,#818cf8)"></div>
+          <div>
+            <h2 id="snapHudTitle">窗口分屏吸附</h2>
+            <div class="sm-sub" id="snapTargetLabel">点击任意布局区域或按数字键 1-9 秒速吸附</div>
+          </div>
+          <kbd class="sm-kbd">Alt+W</kbd>
+        </div>
+        <div class="sm-head-right">
+          <select class="sm-search-input" id="snapWinSelect" style="width:220px;" aria-label="选择目标窗口"></select>
+          <button type="button" class="modal-close" id="btnCloseSnapHud" aria-label="关闭">×</button>
+        </div>
+      </header>
+
+      <div class="snap-grid" id="snapZoneGrid">
+        <button type="button" class="snap-card" data-snap="left"><div class="snap-mini"><i style="left:0;top:0;width:50%;height:100%"></i></div><span>左半 50%</span><kbd>1</kbd></button>
+        <button type="button" class="snap-card" data-snap="right"><div class="snap-mini"><i style="left:50%;top:0;width:50%;height:100%"></i></div><span>右半 50%</span><kbd>2</kbd></button>
+        <button type="button" class="snap-card" data-snap="left_70"><div class="snap-mini"><i style="left:0;top:0;width:70%;height:100%"></i></div><span>主区 70%</span><kbd>3</kbd></button>
+        <button type="button" class="snap-card" data-snap="right_30"><div class="snap-mini"><i style="left:70%;top:0;width:30%;height:100%"></i></div><span>侧栏 30%</span><kbd>4</kbd></button>
+        <button type="button" class="snap-card" data-snap="three_left"><div class="snap-mini"><i style="left:0;top:0;width:33.3%;height:100%"></i></div><span>三列 · 左</span><kbd>5</kbd></button>
+        <button type="button" class="snap-card" data-snap="three_mid"><div class="snap-mini"><i style="left:33.3%;top:0;width:33.3%;height:100%"></i></div><span>三列 · 中</span><kbd>6</kbd></button>
+        <button type="button" class="snap-card" data-snap="three_right"><div class="snap-mini"><i style="left:66.6%;top:0;width:33.4%;height:100%"></i></div><span>三列 · 右</span><kbd>7</kbd></button>
+        <button type="button" class="snap-card" data-snap="center_80"><div class="snap-mini"><i style="left:10%;top:8%;width:80%;height:84%"></i></div><span>居中专注 80%</span><kbd>8</kbd></button>
+        <button type="button" class="snap-card" data-snap="pip_br"><div class="snap-mini"><i style="left:64%;top:62%;width:32%;height:34%"></i></div><span>画中画小窗</span><kbd>9</kbd></button>
+        <button type="button" class="snap-card" data-snap="top_left"><div class="snap-mini"><i style="left:0;top:0;width:50%;height:50%"></i></div><span>左上象限</span></button>
+        <button type="button" class="snap-card" data-snap="top_right"><div class="snap-mini"><i style="left:50%;top:0;width:50%;height:50%"></i></div><span>右上象限</span></button>
+        <button type="button" class="snap-card" data-snap="bottom_left"><div class="snap-mini"><i style="left:0;top:50%;width:50%;height:50%"></i></div><span>左下象限</span></button>
+        <button type="button" class="snap-card" data-snap="bottom_right"><div class="snap-mini"><i style="left:50%;top:50%;width:50%;height:50%"></i></div><span>右下象限</span></button>
+        <button type="button" class="snap-card" data-snap="maximize"><div class="snap-mini"><i style="left:0;top:0;width:100%;height:100%"></i></div><span>全屏最大化</span><kbd>0</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. VisionOS LAN Phone <-> PC Instant Share -->
+  <div class="sysmon-backdrop" id="lanShareModal" role="dialog" aria-modal="true" aria-labelledby="lanShareTitle">
+    <div class="sysmon-panel lan-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#34d399,#22d3ee)"></div>
+          <div>
+            <h2 id="lanShareTitle">手机局域网快传</h2>
+            <div class="sm-sub">同一 Wi-Fi / 路由器下手机扫码即传 · 零压缩 · 收到文字直写剪贴板</div>
+          </div>
+        </div>
+        <div class="sm-head-right">
+          <button type="button" class="hud-btn accent" id="btnLanToggle">开启局域网快传</button>
+          <button type="button" class="modal-close" id="btnCloseLanShare" aria-label="关闭">×</button>
+        </div>
+      </header>
+
+      <div class="lan-body">
+        <div class="sm-card lan-qr-col">
+          <div class="lan-qr-box" id="lanQrBox">
+            <div class="sm-empty">点击右上角「开启局域网快传」生成专属二维码</div>
+          </div>
+          <div class="lan-url" id="lanUrlText">未开启（端口零暴露）</div>
+          <div style="display:flex;gap:8px;justify-content:center;margin-top:8px;">
+            <button type="button" class="sm-mini-btn" id="btnLanCopyUrl">复制地址</button>
+            <button type="button" class="sm-mini-btn" id="btnLanOpenDir">打开接收目录</button>
+          </div>
+        </div>
+
+        <div class="sm-card lan-right-col">
+          <div class="sm-card-head">
+            <h3>📤 电脑发给手机</h3>
+            <button type="button" class="sm-mini-btn" id="btnLanPickFile">📎 选文件分享</button>
+          </div>
+          <div class="lan-send-row">
+            <input type="text" class="sm-search-input" style="flex:1;width:auto;" id="lanTextInput" placeholder="输入文字或链接发到手机..." />
+            <button type="button" class="hud-btn accent" id="btnLanSendText">发送</button>
+          </div>
+          <div class="sm-card-head" style="margin-top:12px;">
+            <h3>📥 双向传输记录</h3>
+            <span class="sm-badge" id="lanCountBadge">0</span>
+          </div>
+          <div class="lan-items-list" id="lanItemsList">
+            <div class="sm-empty">扫码后，手机发来的照片/文件/文字会实时出现在这里</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. VisionOS Org Studio & Creator Studio Unified Cockpit -->
+  <div class="sysmon-backdrop" id="orgStudioModal" role="dialog" aria-modal="true" aria-labelledby="orgStudioTitle">
+    <div class="sysmon-panel org-studio-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#38bdf8,#a855f7)"></div>
+          <div>
+            <h2 id="orgStudioTitle">Org Studio · 部门协作与提示词维护系统</h2>
+            <div class="sm-sub" id="orgStudioSub">多业务组织模板 · 部门上下游交接 · 员工职责与活边界 · 一键导出整队派活指令</div>
+          </div>
+          <div class="studio-view-pills" id="studioViewPills" role="tablist" aria-label="切换工作台视图">
+            <button type="button" class="studio-view-pill active" data-studio-view="org" role="tab" aria-selected="true">🏛️ 组织与提示词</button>
+            <button type="button" class="studio-view-pill" data-studio-view="creator" role="tab" aria-selected="false">🎬 创作流水线看板</button>
+          </div>
+        </div>
+        <div class="sm-head-right">
+          <button type="button" class="sm-mini-btn" id="btnOrgStudioRefresh" title="重新加载界面">↻ 刷新</button>
+          <button type="button" class="hud-btn accent" id="btnOrgStudioPopout" title="用独立窗口打开，方便拖到副屏">↗ 独立窗口</button>
+          <button type="button" class="modal-close" id="btnCloseOrgStudio" aria-label="关闭">×</button>
+        </div>
+      </header>
+      <div class="org-studio-frame-wrap">
+        <div class="org-studio-loading" id="orgStudioLoading">正在唤起本地 Studio 服务...</div>
+        <iframe class="org-studio-frame hidden" id="orgStudioFrame" title="Org Studio & Creator Studio 工作台" allow="clipboard-write"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- VisionOS Liquid-Glass Inline Input Prompt Dialog (replaces jarring native window.prompt) -->
+  <div class="deck-prompt-backdrop" id="deckPromptModal" role="dialog" aria-modal="true" aria-labelledby="deckPromptTitle">
+    <div class="deck-prompt-card">
+      <div class="deck-prompt-title" id="deckPromptTitle">请输入名称</div>
+      <input type="text" class="sm-search-input" style="width:100%;" id="deckPromptInput" autocomplete="off" spellcheck="false" />
+      <div class="deck-prompt-actions">
+        <button type="button" class="hud-btn" id="btnDeckPromptCancel">取消</button>
+        <button type="button" class="hud-btn accent" id="btnDeckPromptOk">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title></title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      user-select: none;
+    }
+    #orbCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+    #orbCanvas.dragging {
+      cursor: grabbing;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="orbCanvas" width="128" height="128"></canvas>
+  <script>
+    const post = (type, extra = {}) => {
+      try { window.ipc.postMessage(JSON.stringify({ type, ...extra })); } catch (_) {}
+    };
+
+    const canvas = document.getElementById('orbCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let stateMode = 'idle'; // 'idle' | 'working' | 'speaking' | 'alarm' | 'paused'
+    let isLightBg = false;
+    let voiceLevel = 0;
+    let smoothLevel = 0;
+    let phase = 0;
+    let hover = false;
+    const barHeights = new Array(7).fill(0);
+
+    // Built-in pleasant melodic cyber-chime alarm synthesizer (plays out of forced Speaker/Laptop endpoint!)
+    let alarmCtx = null;
+    let alarmTimer = 0;
+
+    function playAlarmPulse() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!alarmCtx) alarmCtx = new AC();
+        if (alarmCtx.state === 'suspended') alarmCtx.resume().catch(() => {});
+        const now = alarmCtx.currentTime;
+        const notes = [587.33, 880.0, 1174.66, 880.0]; // D5 - A5 - D6 - A5 crisp cyber arpeggio
+        notes.forEach((freq, idx) => {
+          const osc = alarmCtx.createOscillator();
+          const gain = alarmCtx.createGain();
+          osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.24, now + idx * 0.14 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.36);
+          osc.connect(gain);
+          gain.connect(alarmCtx.destination);
+          osc.start(now + idx * 0.14);
+          osc.stop(now + idx * 0.14 + 0.38);
+        });
+      } catch (_) {}
+    }
+
+    function startAlarmSound() {
+      stopAlarmSound();
+      playAlarmPulse();
+      alarmTimer = setInterval(playAlarmPulse, 1750);
+    }
+
+    function stopAlarmSound() {
+      if (alarmTimer) {
+        clearInterval(alarmTimer);
+        alarmTimer = 0;
+      }
+    }
+
+    const PALETTES = {
+      idle:      { dark: ['#22d3ee', '#0ea5e9', 'rgba(34,211,238,0.44)'],   light: ['#0369a1', '#0284c7', 'rgba(3,105,161,0.50)'] },
+      listening: { dark: ['#34d399', '#22d3ee', 'rgba(52,211,153,0.72)'],   light: ['#047857', '#0891b2', 'rgba(4,120,87,0.65)'] },
+      working:   { dark: ['#c084fc', '#38bdf8', 'rgba(192,132,252,0.56)'],  light: ['#6d28d9', '#0284c7', 'rgba(109,40,217,0.58)'] },
+      speaking:  { dark: ['#34d399', '#22d3ee', 'rgba(52,211,153,0.68)'],   light: ['#047857', '#0891b2', 'rgba(4,120,87,0.62)'] },
+      alarm:     { dark: ['#fb923c', '#f43f5e', 'rgba(244,63,94,0.85)'],    light: ['#ea580c', '#be123c', 'rgba(190,18,60,0.85)'] },
+      paused:    { dark: ['#64748b', '#475569', 'rgba(100,116,139,0.28)'],  light: ['#334155', '#475569', 'rgba(51,65,85,0.45)'] },
+    };
+
+    let orbRafId = 0;
+    let lastOrbDrawTs = 0;
+    function kickOrbDraw() {
+      if (!orbRafId) {
+        orbRafId = requestAnimationFrame(draw);
+      }
+    }
+
+    function draw(nowTs = 0) {
+      orbRafId = 0;
+      if (nowTs && lastOrbDrawTs && (nowTs - lastOrbDrawTs) < 32.0) {
+        orbRafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastOrbDrawTs = nowTs;
+      // Silky asymmetric envelope (smooth rise, liquid glide decay) so 12Hz mic samples never flicker
+      const lerpRate = voiceLevel > smoothLevel ? 0.14 : 0.085;
+      smoothLevel += (voiceLevel - smoothLevel) * lerpRate;
+      voiceLevel *= 0.92;
+      if (voiceLevel < 0.004) voiceLevel = 0;
+      if (smoothLevel < 0.004) smoothLevel = 0;
+
+      const hasVoice = smoothLevel >= 0.04;
+      const isAlarm = stateMode === 'alarm';
+      const isSpeaking = stateMode === 'speaking';
+      // Calm, fluid wave speed when real audio is present; 100% motionless when quiet!
+      if (isAlarm) phase += 0.11;
+      else if (isSpeaking) phase += 0.055;
+      else if (hasVoice) phase += 0.032 + smoothLevel * 0.045;
+
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+
+      const pSet = PALETTES[stateMode] || PALETTES.idle;
+      const [c1, c2, glow] = isLightBg ? pSet.light : pSet.dark;
+
+      // Zero fake breathing in quiet standby: radius responds gently to hover or real voice amplitude!
+      const voiceBoost = hasVoice ? smoothLevel * 7.2 : 0;
+      const baseR = (hover ? 24.5 : 22) + voiceBoost * 0.38;
+
+      // Outer ring:
+      // - Gentle slow ripple ONLY when real voice is heard, alarm is ringing, or assistant is speaking
+      // - Calm static halo ring when explicitly woken ('listening') or background task ('working')
+      if (isAlarm || isSpeaking || hasVoice) {
+        const ringT = (phase * 0.22) % 1;
+        const rr = baseR + 4 + ringT * (isAlarm ? 26 : 12 + smoothLevel * 14);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        ctx.strokeStyle = c1;
+        ctx.globalAlpha = (1 - ringT) * (isAlarm ? 0.85 : Math.min(0.62, 0.24 + smoothLevel * 0.48));
+        ctx.lineWidth = isAlarm ? 3 : 1.8;
+        ctx.stroke();
+        ctx.restore();
+      } else if (stateMode === 'listening' || stateMode === 'working') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR + 4.5, 0, Math.PI * 2);
+        ctx.strokeStyle = c1;
+        ctx.globalAlpha = stateMode === 'listening' ? 0.65 : 0.38;
+        ctx.lineWidth = stateMode === 'listening' ? 2.0 : 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Luminous core sphere with adaptive background contrast
+      ctx.save();
+      const grad = ctx.createRadialGradient(cx - 7, cy - 8, 3, cx, cy, baseR + 4);
+      if (isLightBg) {
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.32, c1);
+        grad.addColorStop(0.88, c2);
+        grad.addColorStop(1, 'rgba(15, 23, 42, 0.88)');
+      } else {
+        grad.addColorStop(0, '#f0f9ff');
+        grad.addColorStop(0.35, c1);
+        grad.addColorStop(0.82, c2);
+        grad.addColorStop(1, 'rgba(6, 12, 24, 0.72)');
+      }
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = stateMode === 'paused' ? 6 : (14 + smoothLevel * 12);
+      ctx.globalAlpha = stateMode === 'paused' ? (hover ? 0.82 : 0.46) : (hover ? 0.98 : 0.88);
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Subtle glass rim for razor clarity over any wallpaper
+      ctx.strokeStyle = isLightBg ? 'rgba(15, 23, 42, 0.35)' : 'rgba(255, 255, 255, 0.34)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+
+      // Live voice spectrum bars ONLY when real voice is picked up (or alarm/TTS speaking)!
+      // Smooth per-bar damping so bars flow calmly like liquid instead of jittering rapidly.
+      const showBars = isAlarm || isSpeaking || hasVoice;
+      if (showBars) {
+        const bars = 7;
+        const barW = 2.6;
+        const gap = 2.4;
+        const totalW = bars * barW + (bars - 1) * gap;
+        const startX = cx - totalW / 2;
+        ctx.save();
+        ctx.fillStyle = isLightBg ? '#f8fafc' : '#ffffff';
+        ctx.shadowColor = c1;
+        ctx.shadowBlur = 7;
+        for (let i = 0; i < bars; i++) {
+          const centerBias = 1 - Math.abs(i - 3) * 0.18;
+          const wave = 0.5 + 0.5 * Math.sin(phase * 1.05 + i * 0.72);
+          const energy = isAlarm
+            ? (0.55 + wave * 0.45)
+            : isSpeaking
+            ? (0.30 + wave * 0.42)
+            : Math.min(1, smoothLevel * (0.68 + wave * 0.40));
+          const targetH = Math.max(3, energy * 23 * centerBias);
+          barHeights[i] += (targetH - barHeights[i]) * 0.18;
+          const bh = Math.max(3, barHeights[i]);
+          const bx = startX + i * (barW + gap);
+          const by = cy - bh / 2;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, barW, bh, 1.5);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        for (let i = 0; i < barHeights.length; i++) barHeights[i] *= 0.8;
+        // Completely still, serene core pupil dot in quiet standby (instant visual proof room is quiet!)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, stateMode === 'paused' ? 3.0 : stateMode === 'listening' ? 4.8 : 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = isLightBg ? '#f8fafc' : 'rgba(255, 255, 255, 0.92)';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const barsSettled = barHeights.every((b) => b < 0.12);
+      if (isAlarm || isSpeaking || voiceLevel >= 0.04 || smoothLevel >= 0.04 || !barsSettled) {
+        orbRafId = requestAnimationFrame(draw);
+      }
+    }
+    kickOrbDraw();
+
+    let clickTimer = 0;
+    let hoverTimer = 0;
+    let ptrDown = false;
+    let ptrDragging = false;
+    let suppressClickUntil = 0;
+    let downX = 0;
+    let downY = 0;
+    let dragRafPending = false;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      ptrDown = true;
+      ptrDragging = false;
+      downX = e.screenX;
+      downY = e.screenY;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!ptrDown) return;
+      const dist = Math.hypot(e.screenX - downX, e.screenY - downY);
+      if (!ptrDragging && dist >= 5) {
+        ptrDragging = true;
+        clearTimeout(clickTimer);
+        clearTimeout(hoverTimer);
+        canvas.classList.add('dragging');
+      }
+      if (ptrDragging && !dragRafPending) {
+        dragRafPending = true;
+        requestAnimationFrame(() => {
+          dragRafPending = false;
+          if (ptrDragging) post('orb_drag_move');
+        });
+      }
+    });
+
+    function finishOrbDrag(e) {
+      if (!ptrDown) return;
+      ptrDown = false;
+      try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (ptrDragging) {
+        ptrDragging = false;
+        canvas.classList.remove('dragging');
+        suppressClickUntil = Date.now() + 280;
+        post('orb_drag_end');
+      }
+    }
+    canvas.addEventListener('pointerup', finishOrbDrag);
+    canvas.addEventListener('pointercancel', finishOrbDrag);
+
+    canvas.addEventListener('mouseenter', () => {
+      hover = true;
+      kickOrbDraw();
+      if (ptrDragging) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => { if (!ptrDragging) post('orb_hover', { hovered: true }); }, 140);
+    });
+    canvas.addEventListener('mouseleave', () => {
+      hover = false;
+      kickOrbDraw();
+      clearTimeout(hoverTimer);
+      if (!ptrDragging) post('orb_hover', { hovered: false });
+    });
+    canvas.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (Date.now() < suppressClickUntil) return;
+      if (stateMode === 'alarm') {
+        stopAlarmSound();
+        post('orb_dismiss_alarm');
+        return;
+      }
+      clearTimeout(clickTimer);
+      clickTimer = setTimeout(() => {
+        post('orb_wake_voice');
+      }, 155);
+    });
+    canvas.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      if (Date.now() < suppressClickUntil) return;
+      clearTimeout(clickTimer);
+      post('orb_cycle_corner');
+    });
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      post('orb_toggle_watch');
+    });
+    canvas.addEventListener('auxclick', (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        post('orb_toggle_tts');
+      }
+    });
+
+    window.__onOrbEvent = (msg) => {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'orb_state') {
+        const prev = stateMode;
+        const prevBg = isLightBg;
+        stateMode = msg.mode || 'idle';
+        if (typeof msg.is_light_bg === 'boolean') isLightBg = msg.is_light_bg;
+        if (stateMode === 'alarm' && prev !== 'alarm') startAlarmSound();
+        if (stateMode !== 'alarm' && prev === 'alarm') stopAlarmSound();
+        if (stateMode !== prev || isLightBg !== prevBg || stateMode === 'alarm') {
+          kickOrbDraw();
+        }
+      } else if (msg.type === 'orb_level') {
+        const raw = Math.max(0, Math.min(100, Number(msg.level || 0)));
+        if (raw < 5) {
+          voiceLevel = 0;
+          if (smoothLevel >= 0.04) kickOrbDraw();
+        } else {
+          voiceLevel = Math.min(1, raw / 78);
+          kickOrbDraw();
+        }
+      } else if (msg.type === 'orb_bg') {
+        const nextBg = !!msg.is_light_bg;
+        if (nextBg !== isLightBg) {
+          isLightBg = nextBg;
+          kickOrbDraw();
+        }
+      } else if (msg.type === 'orb_stop_alarm_sound') {
+        stopAlarmSound();
+        kickOrbDraw();
+      }
+    };
+  </script>
+</body>
+</html>
