@@ -6784,8 +6784,14 @@ body.ai-stage-active .bg-media-video.visible {
 }
 
 /* Redesigned Spacious Dual-Column VisionOS Liquid-Glass Studio */
-body.ai-stage-active .ai-command-stage,
-.ai-command-stage {
+body:not(.ai-stage-active) .ai-command-stage,
+body:not(.ai-stage-active) .ai-command-stage * {
+  pointer-events: none !important;
+}
+body:not(.ai-stage-active) .ai-command-stage {
+  display: none !important;
+}
+body.ai-stage-active .ai-command-stage {
   position: fixed;
   left: clamp(20px, 2.8vw, 48px);
   right: clamp(20px, 2.8vw, 48px);
@@ -6796,6 +6802,9 @@ body.ai-stage-active .ai-command-stage,
   align-items: stretch;
   justify-content: stretch;
   gap: 18px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 
 .ai-command-stage .ai-float-left {

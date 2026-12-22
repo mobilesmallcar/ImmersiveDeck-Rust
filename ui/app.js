@@ -324,6 +324,9 @@ function renderCategories() {
 function selectCategory(catId, preserveId) {
   state.category = catId;
   const isAi = catId === 'ai';
+  if (!isAi && document.activeElement?.closest?.('#aiCommandStage')) {
+    document.activeElement.blur();
+  }
   document.body.classList.toggle('ai-stage-active', isAi);
   const aiLbl = document.getElementById('btnAiStudioLabel');
   if (aiLbl) aiLbl.textContent = isAi ? '返回主页' : 'AI 工坊';
