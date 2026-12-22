@@ -133,7 +133,7 @@
 - **原生截图与液态玻璃剪贴板工作台 (`Alt+A` / `Alt+V` / `Win+V`)**：
   - **`Alt+A` 原生截图**：区域截图、箭头/马赛克/文字标注、屏幕置顶贴图、自动滚动拼接长截图，选区外单击即刻复制关闭、拖拽即刻重选。
   - **`Alt+V` / `Win+V` 液态玻璃剪贴板**：纯 Win32 原生 UTF-16 (`CF_UNICODETEXT`) 零乱码写入、支持自由拖拽与 `📌 固定` 悬停窗口、**多条内容拼接发送器**（支持紧连/空格/换行一键拼接回填）、内置网络热梗 / AI 圈 / 无畏契约短语库与本地表情包直发、`1-9` 数字键秒贴。
-- **⚡ Spotlight 双层智能模糊搜索 (`Win` / `Ctrl+K`)**：内置 0ms 本地拼写容错与首字母缩写（如 `stean → Steam`、`chorme → Chrome`）+ **DeepSeek 语义联想兜底**（如搜「画3d」直出 Blender、搜「改鼠标」出迈从 WebHID 驱动），支持正在运行应用置顶固定与两排收起/展开。
+- **⚡ Spotlight 双层智能模糊搜索 (`Win` / `Ctrl+K`)**：内置 0ms 本地拼写容错与首字母缩写（如 `stean → Steam`、`chorme → Chrome`）+ **AI 语义联想兜底**（支持 DeepSeek / OpenAI 等任意兼容 BYOK 接口，如搜「画3d」直出 Blender、搜「改鼠标」出外设 WebHID 驱动），支持正在运行应用置顶固定与两排收起/展开。
 
 ### 6. 🎙️ 赛博斯离线语音助手 & ✨ AI 工坊 / Org Studio / Creator Studio
 - **赛博斯 (`Alt+S` 或语音呼唤)**：基于本地 `sherpa-onnx` SenseVoice 离线语音识别 + `pypinyin` 动态同音/模糊音唤醒引擎，即使断网或不填任何 API Key 也能语音切桌面、调亮度、放音乐、定闹钟、开关无痕浏览器；填入兼容 LLM API Key 后解锁多步智能规划。
@@ -230,7 +230,7 @@ ImmersiveDeck 不修改任何 Windows 系统文件或注册表系统组件，任
 
 - **BYOK（自带密钥）客户端模式**：本项目不包含、不分发任何第三方厂商 API 密钥、闭源商业模型权重或破解接口。Google Gemini、DeepSeek、SiliconFlow、Fish Audio 等云端能力均由用户自行申请官方 API Key 并在本机直连官方公开接口。
 - **可选语音组件说明**：离线语音识别基于 Apache-2.0 开源引擎 [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（模型由用户运行脚本按需从官方开源仓库拉取）；内置语音风格预设均为原创角色提示词与语速/音高参数配置，不包含任何受版权保护的第三方配音录音样本。可选 Python 伴生依赖 `edge-tts` 仅供个人免费学习与非商业桌面辅助体验，如需商业用途请配置官方 Google Gemini 3.8 TTS、Azure Speech 或开源 CosyVoice 接口。
-- **商标归属**：Windows、Microsoft Edge、WebView2、Google Gemini、NVIDIA、Steam、Wallpaper Engine 等名称均为其各自权利人的注册商标或商标。本项目为独立开源项目，与上述公司或产品不存在官方隶属、合作或背书关系。
+- **商标归属**：Windows、Microsoft Edge、WebView2、Google Gemini、DeepSeek、OpenAI、NVIDIA、Steam、Wallpaper Engine 等名称均为其各自权利人的注册商标或商标。本项目为独立开源客户端，与上述公司或产品不存在官方隶属、合作或背书关系。
 
 ---
 

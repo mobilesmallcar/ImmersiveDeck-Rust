@@ -10,10 +10,10 @@ All notable changes to **ImmersiveDeck** are documented in this file.
   - Edge 4K 独立影院窗同步支持 `--inprivate` 无痕启动（WebHID 外设驱动不受影响）。
   - 设置中心（`Tab` → 快捷与系统）新增 **`🕶 无痕浏览：开/关`** 与 **`🕶 立即开无痕窗`**，`Win` 全局搜索支持直接搜「无痕」开关/秒开。
   - 赛博斯语音与文字全面联动：支持「开启/关闭无痕模式」「打开无痕浏览器」「用无痕打开 B 站/抖音/百度」，开启全局无痕后赛博斯打开的任意网页自动进入无痕模式；无痕窗口配备专属紫曜石悬浮岛标识。
-- **⚡ `Win` 全局搜索双层模糊引擎（0ms 本地纠错 + DeepSeek 语义联想）**
+- **⚡ `Win` 全局搜索双层模糊引擎（0ms 本地纠错 + AI 语义联想）**
   - 自动后台索引本机开始菜单与桌面已安装软件（85+ 应用，含微信/Steam/QQ/Chrome 等）。
   - 本地 0ms Damerau-Levenshtein 拼写容错与首字母缩写（如 `stean → Steam`、`chorme → Chrome`、`wecaht → 微信`）。
-  - DeepSeek API 语义兜底（如搜「画3d」直出 Blender、搜「改鼠标」出迈从 WebHID 驱动），带 `✦ DeepSeek` 标记与 40 条本地缓存。
+  - AI 语义兜底（兼容 DeepSeek / OpenAI 等任意标准 BYOK 接口，如搜「画3d」直出 Blender、搜「改鼠标」出外设 WebHID 驱动），带 40 条本地缓存。
   - 正在运行栏支持 `📌` 置顶固定与两排收起/展开，移除冗余非管理员 CMD/PowerShell 入口。
 - **📋 `Alt+V` / `Win+V` 液态玻璃剪贴板工作台全面重塑**
   - 彻底替换为 Win32 原生 UTF-16 (`CF_UNICODETEXT`) 写入，根治中文/Emoji/颜文字乱码。
