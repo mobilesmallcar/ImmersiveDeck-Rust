@@ -5461,16 +5461,30 @@ pub fn decode_windows_console_bytes(bytes: &[u8]) -> String {
             cch_wide_char: i32,
         ) -> i32;
     }
-    unsafe {
-        let len_i32 = bytes.len().min(i32::MAX as usize) as i32;
-        let needed = MultiByteToWideChar(0, 0, bytes.as_ptr(), len_i32, std::ptr::null_mut(), 0);
-        if needed > 0 {
-            let mut wide = vec![0u16; needed as usize];
-            let written = MultiByteToWideChar(0, 0, bytes.as_ptr(), len_i32, wide.as_mut_ptr(), needed);
-            if written > 0 {
-                return String::from_utf16_lossy(&wide[..written as usize]);
+    let decode_with_cp = |cp: u32, flags: u32| -> Option<String> {
+        unsafe {
+            let len_i32 = bytes.len().min(i32::MAX as usize) as i32;
+            let needed = MultiByteToWideChar(cp, flags, bytes.as_ptr(), len_i32, std::ptr::null_mut(), 0);
+            if needed > 0 {
+                let mut wide = vec![0u16; needed as usize];
+                let written = MultiByteToWideChar(cp, flags, bytes.as_ptr(), len_i32, wide.as_mut_ptr(), needed);
+                if written > 0 {
+                    return Some(String::from_utf16_lossy(&wide[..written as usize]));
+                }
             }
         }
+        None
+    };
+    const CP_GBK: u32 = 936;
+    const MB_ERR_INVALID_CHARS: u32 = 0x0000_0008;
+    // Try strict GBK (CP936) first when non-UTF8 bytes decode cleanly into CJK text (works on both zh-CN & en-US Windows!)
+    if let Some(gbk) = decode_with_cp(CP_GBK, MB_ERR_INVALID_CHARS) {
+        if gbk.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3000}'..='\u{303F}').contains(&c)) {
+            return gbk;
+        }
+    }
+    if let Some(acp) = decode_with_cp(0, 0) {
+        return acp;
     }
     String::from_utf8_lossy(bytes).to_string()
 }
