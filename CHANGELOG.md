@@ -2,6 +2,16 @@
 
 All notable changes to **ImmersiveDeck** are documented in this file.
 
+## [v1.1.1] - 2026-12-23
+
+### 🚀 Distribution & Zero-DLL Single-EXE
+- **零 DLL 单文件直启 (`ImmersiveDeck.exe`)**：新增 GitHub Actions MSVC 静态发布流水线（`WebView2LoaderStatic.lib` + `+crt-static` + 内嵌 `deck-alttab.exe` 自动释放），彻底消除部分用户直接运行报「缺少 `WebView2Loader.dll` / `VCRUNTIME140.dll`」问题，下载单个 `.exe` 双击即跑、无需任何命令行或 PowerToys。
+- **精简版 Win10 WebView2 友好检测**：启动前检测系统 Edge WebView2 Runtime，缺失时弹窗清晰引导官方安装地址而非静默闪退。
+
+### 🐛 Bug Fixes
+- **`Win+D` 双向无缝切换（含远程桌面支持）**：`deck-alttab.exe` 原生接管 `Win+D`（兼容实体键盘与 ToDesk/RDP 远程输入，自动放行全屏游戏与 `Ctrl+Win+D`），第 1 下快照全部打开窗口并进入纯净桌面，第 2 下先彻底卸除主舱 `WS_EX_TOPMOST` 再整组恢复刚才的应用。
+- **修复右侧 3D 悬浮卡片点击失灵与偶发沉底**：升级 `pointerdown` + `pointerup` + `click` 三重防丢点击与跨线程强前台拉起，点击后稳保置顶，收紧左侧透明留白，无运行窗口时自动回退显示常驻卡片。
+
 ## [v1.1.0] - 2026-12-22
 
 ### ✨ New Features

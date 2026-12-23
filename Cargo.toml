@@ -1,6 +1,6 @@
 [package]
 name = "immersive-deck"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 description = "VisionOS-inspired 4K spatial desktop shell, hardware DDC/CI display cockpit, anti-cheat safe Alt+Tab switcher, and offline voice/AI workspace for Windows 10/11."
 license = "MIT"

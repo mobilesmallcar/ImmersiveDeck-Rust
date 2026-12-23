@@ -25,7 +25,7 @@
 param(
     [switch]$SkipBuild,
     [switch]$FullModels,
-    [string]$Version = "v1.1.0"
+    [string]$Version = "v1.1.1"
 )
 
 $ErrorActionPreference = "Stop"
@@ -60,22 +60,29 @@ $ExeSrc = @(
 if (-not $ExeSrc) { throw "Missing release binary under target\release\ (run cargo build --release --bins first)" }
 Copy-Item $ExeSrc (Join-Path $DistRoot "ImmersiveDeck.exe")
 
-# 2. WebView2Loader.dll next to main executable (auto-discovered from Cargo build output)
-$LoaderCandidates = @(
-    (Join-Path $RepoRoot "target\release\WebView2Loader.dll")
-)
-$BuildLoaders = Get-ChildItem -Path (Join-Path $RepoRoot "target\release\build") -Recurse -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -match '\\x64\\WebView2Loader\.dll$' } |
-    Select-Object -ExpandProperty FullName
-if ($BuildLoaders) { $LoaderCandidates += $BuildLoaders }
-if ($env:IMDECK_INSTALL_DIR) {
-    $LoaderCandidates += (Join-Path $env:IMDECK_INSTALL_DIR "WebView2Loader.dll")
-}
-foreach ($lc in $LoaderCandidates) {
-    if ($lc -and (Test-Path $lc)) {
-        Copy-Item $lc (Join-Path $DistRoot "WebView2Loader.dll")
-        break
+# 2. WebView2Loader.dll next to main executable ONLY if binary dynamically imports it (e.g. local gnullvm build).
+# Official MSVC Release builds statically embed WebView2LoaderStatic.lib (ZERO external DLLs needed!).
+$ExeBytes = [System.IO.File]::ReadAllBytes($ExeSrc)
+$NeedsLoaderDll = ([System.Text.Encoding]::ASCII.GetString($ExeBytes).IndexOf("WebView2Loader.dll", [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+if ($NeedsLoaderDll) {
+    $LoaderCandidates = @(
+        (Join-Path $RepoRoot "target\release\WebView2Loader.dll")
+    )
+    $BuildLoaders = Get-ChildItem -Path (Join-Path $RepoRoot "target\release\build") -Recurse -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\WebView2Loader\.dll$' } |
+        Select-Object -ExpandProperty FullName
+    if ($BuildLoaders) { $LoaderCandidates += $BuildLoaders }
+    if ($env:IMDECK_INSTALL_DIR) {
+        $LoaderCandidates += (Join-Path $env:IMDECK_INSTALL_DIR "WebView2Loader.dll")
     }
+    foreach ($lc in $LoaderCandidates) {
+        if ($lc -and (Test-Path $lc)) {
+            Copy-Item $lc (Join-Path $DistRoot "WebView2Loader.dll")
+            break
+        }
+    }
+} else {
+    Write-Host "      Detected static MSVC build: WebView2LoaderStatic.lib baked in (0 external DLLs)!" -ForegroundColor Green
 }
 
 # 3. Clean-room Alt+Tab micro-bridge neatly placed in runtime\deck-alttab.exe

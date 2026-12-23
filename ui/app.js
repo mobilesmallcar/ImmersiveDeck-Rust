@@ -7351,32 +7351,37 @@ window.__onRustEvent = (msg) => {
   } else if (msg.type === 'win_d_on_desktop_probe') {
     // When Win+D fires while already on desktop: if any overlay/panel is open, close it and stay on clean desktop;
     // otherwise signal Rust to toggle back to the previous stage (built-in browser or external app)!
-    const hadPanels = Boolean(
-      document.getElementById('searchModal')?.classList.contains('open') ||
-      document.getElementById('settingsDrawer')?.classList.contains('open') ||
-      document.getElementById('historyModal')?.classList.contains('open') ||
-      document.getElementById('importModal')?.classList.contains('open') ||
-      document.getElementById('copilotModal')?.classList.contains('open') ||
-      document.getElementById('powerPopover')?.classList.contains('open') ||
-      (document.getElementById('powerPopover') && !document.getElementById('powerPopover').classList.contains('hidden')) ||
-      document.getElementById('hudToolsPopover')?.matches(':popover-open') ||
-      document.getElementById('deckContextMenu')?.classList.contains('open') ||
-      document.getElementById('theaterOverlay')?.classList.contains('open') ||
-      document.getElementById('sysmonModal')?.classList.contains('open') ||
-      document.getElementById('fileHubModal')?.classList.contains('open') ||
-      document.getElementById('controlCenterModal')?.classList.contains('open') ||
-      document.getElementById('notifModal')?.classList.contains('open') ||
-      document.getElementById('snapHudModal')?.classList.contains('open') ||
-      document.getElementById('lanShareModal')?.classList.contains('open') ||
-      document.getElementById('orgStudioModal')?.classList.contains('open') ||
-      document.getElementById('overviewModal')?.classList.contains('open') ||
-      Boolean(document.getElementById('hidConflictDialog')) ||
-      Boolean(state.forceDeckCardsView)
-    );
+    const panelChecks = [
+      ['searchModal', () => document.getElementById('searchModal')?.classList.contains('open')],
+      ['settingsDrawer', () => document.getElementById('settingsDrawer')?.classList.contains('open')],
+      ['historyModal', () => document.getElementById('historyModal')?.classList.contains('open')],
+      ['importModal', () => document.getElementById('importModal')?.classList.contains('open')],
+      ['copilotModal', () => document.getElementById('copilotModal')?.classList.contains('open')],
+      ['powerPopover.open', () => document.getElementById('powerPopover')?.classList.contains('open')],
+      ['powerPopover.!hidden', () => Boolean(document.getElementById('powerPopover') && !document.getElementById('powerPopover').classList.contains('hidden'))],
+      ['hudToolsPopover', () => { try { return Boolean(document.getElementById('hudToolsPopover')?.matches(':popover-open')); } catch (_) { return false; } }],
+      ['deckContextMenu', () => document.getElementById('deckContextMenu')?.classList.contains('open')],
+      ['theaterOverlay', () => document.getElementById('theaterOverlay')?.classList.contains('open')],
+      ['sysmonModal', () => document.getElementById('sysmonModal')?.classList.contains('open')],
+      ['fileHubModal', () => document.getElementById('fileHubModal')?.classList.contains('open')],
+      ['controlCenterModal', () => document.getElementById('controlCenterModal')?.classList.contains('open')],
+      ['notifModal', () => document.getElementById('notifModal')?.classList.contains('open')],
+      ['snapHudModal', () => document.getElementById('snapHudModal')?.classList.contains('open')],
+      ['lanShareModal', () => document.getElementById('lanShareModal')?.classList.contains('open')],
+      ['orgStudioModal', () => document.getElementById('orgStudioModal')?.classList.contains('open')],
+      ['overviewModal', () => document.getElementById('overviewModal')?.classList.contains('open')],
+      ['hidConflictDialog', () => Boolean(document.getElementById('hidConflictDialog'))],
+      ['forceDeckCardsView', () => Boolean(state.forceDeckCardsView)],
+    ];
+    let openPanel = '';
+    for (const [name, fn] of panelChecks) {
+      if (fn()) { openPanel = name; break; }
+    }
+    const hadPanels = Boolean(openPanel);
     if (hadPanels) {
       dismissAllDeckPanels();
     }
-    post('win_d_probe_result', { had_panels: hadPanels });
+    post('win_d_probe_result', { had_panels: hadPanels, open_panel: openPanel });
   } else if (msg.type === 'sysmon_graceful_blocked') {
     const exp = Date.now() + 5500;
     if (msg.group_id) {

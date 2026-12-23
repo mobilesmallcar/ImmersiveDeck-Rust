@@ -27,9 +27,10 @@
       flex-direction: column;
       align-items: flex-end;
       justify-content: center;
-      padding: 24px 18px 24px 36px;
+      padding: 20px 14px 20px 22px;
       perspective: 920px;
-      opacity: 0.85;
+      opacity: 0.88;
+      pointer-events: none;
       transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .sc-stage:hover,
@@ -51,9 +52,10 @@
 
     .sc-viewport {
       position: relative;
-      width: 248px;
+      width: 236px;
       height: 368px;
       transform-style: preserve-3d;
+      pointer-events: none;
     }
 
     .sc-card {
@@ -69,13 +71,23 @@
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
       cursor: pointer;
+      pointer-events: auto;
       transform-origin: right center;
       will-change: transform, opacity;
       transition:
-        transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.28s ease,
-        border-color 0.22s ease,
-        box-shadow 0.24s ease;
+        transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.24s ease,
+        border-color 0.18s ease,
+        box-shadow 0.2s ease,
+        filter 0.12s ease;
+    }
+    .sc-card.is-pressed {
+      filter: brightness(1.16);
+      border-color: rgba(94, 242, 255, 0.92) !important;
+      box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.48),
+        0 0 16px rgba(56, 189, 248, 0.46),
+        inset 0 1px 0 rgba(255, 255, 255, 0.38) !important;
     }
 
     .sc-card.pos-far-prev {
@@ -110,18 +122,18 @@
     }
 
     .sc-card.pos-prev:hover {
-      opacity: 0.94;
-      border-color: rgba(255, 255, 255, 0.34);
-      transform: translate3d(8px, -116px, -46px) rotateY(-17deg) rotateX(7deg) rotateZ(-2.2deg) scale(0.9);
+      opacity: 0.95;
+      border-color: rgba(255, 255, 255, 0.38);
+      transform: translate3d(12px, -117px, -50px) rotateY(-18deg) rotateX(8deg) rotateZ(-2.6deg) scale(0.89);
     }
     .sc-card.pos-next:hover {
-      opacity: 0.94;
-      border-color: rgba(255, 255, 255, 0.34);
-      transform: translate3d(8px, 116px, -46px) rotateY(-17deg) rotateX(-7deg) rotateZ(2.2deg) scale(0.9);
+      opacity: 0.95;
+      border-color: rgba(255, 255, 255, 0.38);
+      transform: translate3d(12px, 117px, -50px) rotateY(-18deg) rotateX(-8deg) rotateZ(2.6deg) scale(0.89);
     }
     .sc-card.pos-active:hover {
-      transform: translate3d(-5px, 0px, 12px) rotateY(-8deg) scale(1.03);
-      border-color: rgba(255, 255, 255, 0.62);
+      transform: translate3d(-3px, 0px, 8px) rotateY(-9deg) scale(1.02);
+      border-color: rgba(125, 211, 252, 0.72);
     }
 
     .sc-bg {
@@ -218,12 +230,50 @@
     let cards = [];
     let activeIdx = 0;
     let wheelLockUntil = 0;
+    let pendingSyncWhilePressed = false;
+    let ptrDownKey = '';
+    let ptrDownX = 0;
+    let ptrDownY = 0;
+    let lastActivatedKey = '';
+    let lastActivatedAt = 0;
     const nodePool = new Map();
 
     function post(type, payload = {}) {
       try {
         window.ipc.postMessage(JSON.stringify({ type, ...payload }));
       } catch (_) {}
+    }
+
+    function activateCardByKey(key) {
+      if (!key) return;
+      const now = performance.now();
+      if (key === lastActivatedKey && now - lastActivatedAt < 320) return;
+      const cur = cards.find((x) => x.key === key);
+      if (!cur) return;
+      lastActivatedKey = key;
+      lastActivatedAt = now;
+      const clickedIdx = cards.findIndex((x) => x.key === cur.key);
+      if (clickedIdx >= 0) {
+        activeIdx = clickedIdx;
+        layoutCards();
+      }
+      post('activate_side_card', {
+        kind: cur.kind,
+        hwnd: cur.hwnd || 0,
+        win_id: cur.win_id || 0,
+        item_id: cur.item_id || '',
+      });
+    }
+
+    function clearPressedState() {
+      ptrDownKey = '';
+      for (const el of nodePool.values()) {
+        el.classList.remove('is-pressed');
+      }
+      if (pendingSyncWhilePressed) {
+        pendingSyncWhilePressed = false;
+        layoutCards();
+      }
     }
 
     function mediaUrl(absPath) {
@@ -246,21 +296,32 @@
           <div class="sc-title"></div>
         </div>
       `;
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        ptrDownKey = el.dataset.key || '';
+        ptrDownX = e.clientX;
+        ptrDownY = e.clientY;
+        el.classList.add('is-pressed');
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      el.addEventListener('pointerup', (e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        const key = ptrDownKey || el.dataset.key || '';
+        const moved = Math.hypot(e.clientX - ptrDownX, e.clientY - ptrDownY);
+        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+        clearPressedState();
+        if (key && moved <= 22) {
+          activateCardByKey(key);
+        }
+      });
+      el.addEventListener('pointercancel', () => {
+        clearPressedState();
+      });
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        const cur = cards.find((x) => x.key === el.dataset.key);
-        if (!cur) return;
-        const clickedIdx = cards.findIndex((x) => x.key === cur.key);
-        if (clickedIdx >= 0) {
-          activeIdx = clickedIdx;
-          layoutCards();
-        }
-        post('activate_side_card', {
-          kind: cur.kind,
-          hwnd: cur.hwnd || 0,
-          win_id: cur.win_id || 0,
-          item_id: cur.item_id || '',
-        });
+        activateCardByKey(el.dataset.key || '');
       });
       return el;
     }
@@ -399,7 +460,11 @@
         } else {
           activeIdx = 0;
         }
-        layoutCards();
+        if (ptrDownKey) {
+          pendingSyncWhilePressed = true;
+        } else {
+          layoutCards();
+        }
       } else if (msg.type === 'switcher_step') {
         document.body.classList.add('switcher-active');
         const n = cards.length;

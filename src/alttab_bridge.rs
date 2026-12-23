@@ -12,15 +12,20 @@ pub const WINTAB_BRIDGE_STEP_FWD: usize = 5;
 pub const WINTAB_BRIDGE_STEP_REV: usize = 6;
 pub const WINTAB_BRIDGE_CONFIRM: usize = 7;
 pub const WINTAB_BRIDGE_CANCEL: usize = 8;
+pub const WIND_BRIDGE_TOGGLE: usize = 9;
 
 pub const VK_TAB_U32: u32 = 0x09;
 pub const VK_SHIFT_U32: u32 = 0x10;
+pub const VK_CONTROL_U32: u32 = 0x11;
 pub const VK_MENU_U32: u32 = 0x12;
 pub const VK_ESCAPE_U32: u32 = 0x1B;
+pub const VK_D_U32: u32 = 0x44;
 pub const VK_LWIN_U32: u32 = 0x5B;
 pub const VK_RWIN_U32: u32 = 0x5C;
 pub const VK_LSHIFT_U32: u32 = 0xA0;
 pub const VK_RSHIFT_U32: u32 = 0xA1;
+pub const VK_LCONTROL_U32: u32 = 0xA2;
+pub const VK_RCONTROL_U32: u32 = 0xA3;
 pub const VK_LMENU_U32: u32 = 0xA4;
 pub const VK_RMENU_U32: u32 = 0xA5;
 
@@ -41,6 +46,7 @@ pub enum BridgeAction {
     WinTabStepRev,
     WinTabConfirm,
     WinTabCancel,
+    WinDToggle,
 }
 
 impl BridgeAction {
@@ -54,6 +60,7 @@ impl BridgeAction {
             Self::WinTabStepRev => WINTAB_BRIDGE_STEP_REV,
             Self::WinTabConfirm => WINTAB_BRIDGE_CONFIRM,
             Self::WinTabCancel => WINTAB_BRIDGE_CANCEL,
+            Self::WinDToggle => WIND_BRIDGE_TOGGLE,
         }
     }
 
@@ -67,6 +74,7 @@ impl BridgeAction {
             WINTAB_BRIDGE_STEP_REV => Some(Self::WinTabStepRev),
             WINTAB_BRIDGE_CONFIRM => Some(Self::WinTabConfirm),
             WINTAB_BRIDGE_CANCEL => Some(Self::WinTabCancel),
+            WIND_BRIDGE_TOGGLE => Some(Self::WinDToggle),
             _ => None,
         }
     }
@@ -89,6 +97,8 @@ pub struct AltTabHookMachine {
     lshift_down: bool,
     rshift_down: bool,
     tab_phys_down: bool,
+    win_d_active: bool,
+    win_d_held: bool,
     active: ActiveChord,
     last_step_ms: u64,
     watchdog_idle_ticks: u8,
@@ -104,6 +114,8 @@ impl AltTabHookMachine {
             lshift_down: false,
             rshift_down: false,
             tab_phys_down: false,
+            win_d_active: false,
+            win_d_held: false,
             active: ActiveChord::None,
             last_step_ms: 0,
             watchdog_idle_ticks: 0,
@@ -112,6 +124,62 @@ impl AltTabHookMachine {
 
     pub const fn is_session_active(&self) -> bool {
         !matches!(self.active, ActiveChord::None)
+    }
+
+    pub const fn is_win_d_active(&self) -> bool {
+        self.win_d_active || self.win_d_held
+    }
+
+    /// Handles `Win + D` directly at the micro-bridge level (works for BOTH local physical keyboards
+    /// and remote desktop `SendInput` like ToDesk/RDP, swallows `D` so Windows Explorer's ShowDesktop
+    /// never fights ImmersiveDeck's two-way toggle, and passes through untouched in fullscreen games or Ctrl+Win+D!).
+    pub fn on_win_d_key(
+        &mut self,
+        vkey: u32,
+        is_keyup: bool,
+        os_win_down: bool,
+        os_alt_down: bool,
+        os_ctrl_down: bool,
+        host_ready: bool,
+    ) -> Option<(HookDisposition, Option<BridgeAction>)> {
+        match vkey {
+            VK_LWIN_U32 | VK_RWIN_U32 => {
+                if is_keyup && (self.win_d_active || self.win_d_held) {
+                    if vkey == VK_LWIN_U32 {
+                        self.lwin_down = false;
+                    } else {
+                        self.rwin_down = false;
+                    }
+                    self.win_d_active = false;
+                    self.win_d_held = false;
+                    return Some((HookDisposition::PassThroughWithMenuSuppress, None));
+                }
+                None
+            }
+            VK_D_U32 => {
+                if is_keyup {
+                    if self.win_d_held {
+                        self.win_d_held = false;
+                        return Some((HookDisposition::Swallow { suppress_menu_tap: false }, None));
+                    }
+                    return None;
+                }
+                let win_held = self.lwin_down || self.rwin_down || os_win_down;
+                if !win_held || os_alt_down || os_ctrl_down || !host_ready {
+                    return None;
+                }
+                if self.win_d_held {
+                    return Some((HookDisposition::Swallow { suppress_menu_tap: false }, None));
+                }
+                self.win_d_held = true;
+                self.win_d_active = true;
+                Some((
+                    HookDisposition::Swallow { suppress_menu_tap: true },
+                    Some(BridgeAction::WinDToggle),
+                ))
+            }
+            _ => None,
+        }
     }
 
     pub fn on_key(
@@ -327,6 +395,8 @@ impl AltTabHookMachine {
                 if !os_win_down {
                     self.lwin_down = false;
                     self.rwin_down = false;
+                    self.win_d_active = false;
+                    self.win_d_held = false;
                 }
                 if !os_tab_down {
                     self.tab_phys_down = false;
@@ -373,6 +443,42 @@ pub struct DeckAltTabSupervisor {
     child: Option<Child>,
 }
 
+#[cfg(imdeck_embedded_bridge)]
+static EMBEDDED_BRIDGE_EXE: &[u8] = include_bytes!(env!("IMDECK_EMBED_BRIDGE_PATH"));
+
+fn ensure_embedded_bridge_extracted() -> Option<PathBuf> {
+    #[cfg(imdeck_embedded_bridge)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())))?;
+        let dir = base.join("ImmersiveDeck").join("runtime");
+        let _ = std::fs::create_dir_all(&dir);
+        let target = dir.join("deck-alttab.exe");
+        let needs_write = match std::fs::metadata(&target) {
+            Ok(m) => m.len() != EMBEDDED_BRIDGE_EXE.len() as u64,
+            Err(_) => true,
+        };
+        if needs_write {
+            if let Err(_) = std::fs::write(&target, EMBEDDED_BRIDGE_EXE) {
+                // If an older bridge binary is currently running and locked, reuse it if non-empty
+                if target.is_file() {
+                    return Some(target);
+                }
+                return None;
+            }
+        }
+        if target.is_file() {
+            return Some(target);
+        }
+        None
+    }
+    #[cfg(not(imdeck_embedded_bridge))]
+    {
+        None
+    }
+}
+
 impl DeckAltTabSupervisor {
     pub const fn new() -> Self {
         Self { child: None }
@@ -389,7 +495,7 @@ impl DeckAltTabSupervisor {
                 }
             }
         }
-        None
+        ensure_embedded_bridge_extracted()
     }
 
     pub fn sync(&mut self, enabled: bool, host_hwnd: isize) {
@@ -666,5 +772,52 @@ mod tests {
             promote_foreground_card_order(&keys, "unknown"),
             vec![0, 1, 2, 3]
         );
+    }
+
+    #[test]
+    fn win_d_bridge_swallows_local_and_remote_and_skips_ctrl_or_bare_d() {
+        let mut m = AltTabHookMachine::new();
+        // Bare D -> pass through
+        assert_eq!(m.on_win_d_key(VK_D_U32, false, false, false, false, true), None);
+        // Ctrl+Win+D (Windows virtual desktop) -> pass through
+        assert_eq!(m.on_win_d_key(VK_D_U32, false, true, false, true, true), None);
+        // Fullscreen game (host_ready == false) -> pass through
+        assert_eq!(m.on_win_d_key(VK_D_U32, false, true, false, false, false), None);
+        // Win+D (works identically for local or ToDesk SendInput when os_win == true!)
+        assert_eq!(
+            m.on_win_d_key(VK_D_U32, false, true, false, false, true),
+            Some((
+                HookDisposition::Swallow { suppress_menu_tap: true },
+                Some(BridgeAction::WinDToggle)
+            ))
+        );
+        // Key repeat while D held -> swallow, do not re-emit
+        assert_eq!(
+            m.on_win_d_key(VK_D_U32, false, true, false, false, true),
+            Some((HookDisposition::Swallow { suppress_menu_tap: false }, None))
+        );
+        // D keyup -> swallow
+        assert_eq!(
+            m.on_win_d_key(VK_D_U32, true, true, false, false, true),
+            Some((HookDisposition::Swallow { suppress_menu_tap: false }, None))
+        );
+        // Tapping D a second time while still holding Win -> emits 2nd toggle!
+        assert_eq!(
+            m.on_win_d_key(VK_D_U32, false, true, false, false, true),
+            Some((
+                HookDisposition::Swallow { suppress_menu_tap: true },
+                Some(BridgeAction::WinDToggle)
+            ))
+        );
+        assert_eq!(
+            m.on_win_d_key(VK_D_U32, true, true, false, false, true),
+            Some((HookDisposition::Swallow { suppress_menu_tap: false }, None))
+        );
+        // Releasing Win suppresses Start Menu pop and clears active state
+        assert_eq!(
+            m.on_win_d_key(VK_LWIN_U32, true, false, false, false, true),
+            Some((HookDisposition::PassThroughWithMenuSuppress, None))
+        );
+        assert!(!m.is_win_d_active());
     }
 }

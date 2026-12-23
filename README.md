@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20x64%20%E7%BB%BF%E8%89%B2%E5%85%8D%E5%AE%89%E8%A3%85%E7%89%88%20(2.5MB%20.zip)-0ea5e9?style=for-the-badge&logo=windows" alt="Download Windows Portable" /></a>
+  <a href="https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest"><img src="https://img.shields.io/badge/%E2%AC%87%20%E7%AB%8B%E5%8D%B3%E4%B8%8B%E8%BD%BD-Windows%20x64%20%E9%9B%B6DLL%E5%8D%95%E6%96%87%E4%BB%B6%20%2F%20%E4%BE%BF%E6%90%BA%E5%8C%85-0ea5e9?style=for-the-badge&logo=windows" alt="Download Windows Single-EXE & Portable" /></a>
   &nbsp;
   <a href="https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/download/v1.0.0/ImmersiveDeck-Demo-1080p.mp4"><img src="https://img.shields.io/badge/%F0%9F%8E%AC%20%E9%AB%98%E6%B8%85%E6%BC%94%E7%A4%BA-1080P%2060FPS%20%E5%AE%9E%E6%9C%BA%E8%A7%86%E9%A2%91%20(.mp4)-8b5cf6?style=for-the-badge" alt="Watch 1080p60 Demo Video" /></a>
 </p>
@@ -147,8 +147,12 @@
 
 ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐进式满血解锁」** 架构——不装任何环境就能直接跑核心桌面，想玩 100% 满血形态也只需 2 分钟按表解锁：
 
-### 阶段一：🟢 零安装 · 双击即用（什么都不用装，直接拥有 85%+ 核心能力）
-只要是 **Windows 10 / 11 (x64)**（Win11 系统自带 Edge WebView2），从 **[GitHub Releases](https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest)** 下载 **`ImmersiveDeck-v1.1.0-Windows-x64.zip`（~2.6 MB）** 解压后直接双击 `ImmersiveDeck.exe`，**无需安装 Python、无需填任何 API Key**，以下功能 **100% 立即可用**：
+### 阶段一：🟢 零安装 · 单文件双击即用（零 DLL 报错、零命令行、无需 PowerToys）
+只要是 **Windows 10 / 11 (x64)**（Win11 系统自带 Edge WebView2），前往 **[GitHub Releases](https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest)**：
+- **极简单文件**：直接下载 **`ImmersiveDeck.exe`**（已静态打包 `WebView2LoaderStatic`、`CRT` 及 `deck-alttab` 切窗微桥接，**零外部 DLL 依赖**），放任意目录**双击即可运行**，开机自启在设置中心（`Tab`）一键开启即可，**无需执行任何命令行、无需安装 PowerToys 或 Python**！
+- **完整便携包**：如需可选的离线语音与 1 秒应急恢复脚本，可下载 **`ImmersiveDeck-v1.1.1-Windows-x64.zip`** 解压后运行。
+
+双击打开后，以下核心能力 **100% 立即可用**：
 - ✅ **4K 60FPS 动态视频 / 图片壁纸引擎 + Steam `Wallpaper Engine` 本地创意工坊壁纸库自动扫描直读** + `Alt+L` 动态壁纸锁屏
 - ✅ **`Alt+1/2/3` 多桌面独立壁纸与场景隔离** + Steam / WeGame 游戏库、本机已安装应用、浏览器书签自动识别 + 内置无边框 4K 网页剧场与 **🕶 真·无痕浏览器**
 - ✅ **反作弊安全 `Alt+Tab` / `Win+Tab` 空间全景切窗**（`runtime/deck-alttab.exe` 已内置，全屏游戏自动零延迟退让）

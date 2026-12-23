@@ -119,12 +119,13 @@ use immersive_deck::window_mgr::{
     is_win_tab_tab_key_held, is_window_alive, is_window_minimized,
     is_window_or_owned_foreground,
     is_windows_desktop_foreground, is_windows_task_view_open, last_non_win_key_ms,
-    list_running_windows, make_tray_rgba_icon,
+    list_running_windows, list_visible_normal_window_hwnds, make_tray_rgba_icon,
     measure_process_tree_memory_mb, minimize_disallowed_windows,
     minimize_other_normal_windows, minimize_window, persist_cyberus_orb_position_from_hwnd,
     query_deck_system_status, raise_deck_above_lingering_windows, raw_monotonic_ms,
     reassert_overlay_topmost,
     refit_app_window_to_monitor_noactivate, resize_pin_window_centered, restore_and_focus_window,
+    restore_window_no_activate,
     sample_corner_is_light_bg, sample_top_right_bg_adaptive_palette, send_media_key,
     send_nav_shortcut, set_alt_release_callback, set_alttab_bridge_callback,
     set_clipboard_raw_hotkey_callback, set_desktop_backdrop_locked,
@@ -208,12 +209,48 @@ fn capture_current_stage_target(
     None
 }
 
+/// Race-proof stage capture for `Win+D`: if Explorer already switched foreground to `Progman`/`WorkerW`
+/// 1ms before `WinDRawPressed` / `DesktopShownHook` ran, falls back to the last tracked real user app HWND!
+fn resolve_win_d_fallback_target<FA>(
+    live_target: Option<StageTarget>,
+    visible_ext_hwnds: &[isize],
+    last_ext_fg: isize,
+    last_fg_before_deck: Option<isize>,
+    open_browser_ids: &[u64],
+    external_alive: FA,
+) -> Option<StageTarget>
+where
+    FA: Fn(isize) -> bool,
+{
+    if let Some(t) = live_target {
+        return Some(t);
+    }
+    if let Some(&top_ext) = visible_ext_hwnds.first() {
+        if top_ext != 0 && external_alive(top_ext) {
+            return Some(StageTarget::ExternalWindow(top_ext));
+        }
+    }
+    if last_ext_fg != 0 && external_alive(last_ext_fg) {
+        return Some(StageTarget::ExternalWindow(last_ext_fg));
+    }
+    if let Some(prev) = last_fg_before_deck {
+        if prev != 0 && external_alive(prev) {
+            return Some(StageTarget::ExternalWindow(prev));
+        }
+    }
+    if let Some(&wid) = open_browser_ids.last() {
+        return Some(StageTarget::BuiltinBrowser(wid));
+    }
+    None
+}
+
 /// Guards a Win+D toggle-back restore against Windows Explorer's delayed ShowDesktop pass
 /// (e.g. when user left a built-in browser via Alt+1/2/3 and then pressed Win+D on desktop to return).
 fn spawn_stage_restore_guard(
     home_hwnd: HWND,
     target: StageTarget,
     target_raw_hwnd: isize,
+    extra_ext_hwnds: Vec<isize>,
     keep_tb: bool,
     orb_raw: isize,
     hud_raw: isize,
@@ -226,10 +263,15 @@ fn spawn_stage_restore_guard(
     thread::spawn(move || {
         let home_h = HWND(home_raw as *mut _);
         let th = HWND(target_raw_hwnd as *mut _);
-        for wait_ms in [45u64, 105u64, 185u64] {
+        for wait_ms in [45u64, 110u64, 200u64, 340u64] {
             thread::sleep(Duration::from_millis(wait_ms));
             if guard_ref.load(Ordering::Relaxed) != my_seq {
                 break;
+            }
+            for &eh in &extra_ext_hwnds {
+                if eh != 0 && eh != target_raw_hwnd && is_window_alive(eh) && is_window_minimized(HWND(eh as *mut _)) {
+                    restore_window_no_activate(eh);
+                }
             }
             if is_window_minimized(th) || !is_window_or_owned_foreground(th) {
                 set_pinned_to_bottom(home_h, true);
@@ -241,6 +283,8 @@ fn spawn_stage_restore_guard(
                         restore_and_focus_window(th);
                     }
                 }
+            } else {
+                set_pinned_to_bottom(home_h, true);
             }
             if keep_tb {
                 ensure_windows_taskbar_hidden_fast();
@@ -686,7 +730,7 @@ fn build_side_cards_payload(
         .into_iter()
         .map(|idx| raw_cards[idx].clone())
         .collect();
-    if cfg.settings.wp_side_cards_mode == "hybrid" || cards.is_empty() && cfg.settings.wp_side_cards_mode == "hybrid" {
+    if cfg.settings.wp_side_cards_mode == "hybrid" || cards.is_empty() {
         for it in cfg.items.iter().filter(|i| !i.hidden).take(12) {
             if cards.len() >= 14 {
                 break;
@@ -1413,7 +1457,44 @@ fn spawn_mode_hardware_automation(cfg: &AppConfig, hw_gen: &Arc<AtomicU64>) -> V
     notes
 }
 
+fn ensure_webview2_runtime_available() -> bool {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let mut ver = PWSTR::null();
+    let hr = unsafe {
+        webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString(
+            PCWSTR::null(),
+            &mut ver,
+        )
+    };
+    if hr.is_ok() && !ver.is_null() {
+        unsafe { CoTaskMemFree(Some(ver.0 as *const _)) };
+        return true;
+    }
+    let title: Vec<u16> = "ImmersiveDeck - 缺少系统 WebView2 运行库\0"
+        .encode_utf16()
+        .collect();
+    let body: Vec<u16> = "当前精简版 Windows 未安装 Microsoft Edge WebView2 Runtime。\n\n请先安装微软官方 WebView2 Runtime（约 2MB 在线引导包）后重新双击 ImmersiveDeck.exe：\nhttps://developer.microsoft.com/microsoft-edge/webview2/\0"
+        .encode_utf16()
+        .collect();
+    unsafe {
+        let _ = MessageBoxW(
+            HWND::default(),
+            PCWSTR::from_raw(body.as_ptr()),
+            PCWSTR::from_raw(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+    false
+}
+
 fn main() {
+    if !ensure_webview2_runtime_available() {
+        return;
+    }
+
     // Enable full Chromium/Edge hardware HEVC (H.265) / MediaFoundation D3D11 GPU decoding, zero-copy video,
     // and 4GB V8 renderer heap BEFORE creating WebView2 contexts — prevents 4K/3DMAX WASM software-decode OOM crashes!
     std::env::set_var(
@@ -1608,6 +1689,10 @@ fn main() {
             OVERVIEW_WINTAB_VIA_BRIDGE.store(false, Ordering::Relaxed);
             suppress_win_search_ms(1200);
             let _ = p_bridge.send_event(UserEvent::WinTabBridgeCancel);
+        }
+        BridgeAction::WinDToggle => {
+            suppress_win_search_ms(950);
+            let _ = p_bridge.send_event(UserEvent::WinDRawPressed);
         }
     });
     set_raw_escape_callback(move || {
@@ -1997,6 +2082,8 @@ fn main() {
     let mut search_opened_over_stage: Option<StageTarget> = None;
     let mut search_restore_seq: u64 = 0;
     let mut stage_memory = StageMemory::default();
+    let mut win_d_snapshot_ext: Vec<isize> = Vec::new();
+    let mut win_d_snapshot_browsers: Vec<u64> = Vec::new();
     let mut last_stage_restore_at = Instant::now() - Duration::from_secs(10);
     let mut overview_opened_by_win_tab = false;
     let win_d_guard_seq = Arc::new(AtomicU64::new(0));
@@ -3026,7 +3113,7 @@ fn main() {
                           last_raised_at: &mut Instant,
                           last_fg_before_deck: &mut Option<isize>| {
         if bring_to_front {
-            if let Some(other) = capture_other_foreground_hwnd(hwnd) {
+            if let Some(other) = capture_restorable_external_foreground_hwnd(hwnd) {
                 *last_fg_before_deck = Some(other);
             }
             *last_raised_at = Instant::now();
@@ -3445,7 +3532,7 @@ fn main() {
                         return;
                     }
                     // Never block intentional Win+D in borderless fullscreen games (VALORANT / LoL)!
-                    if last_win_d_at.elapsed() < Duration::from_millis(220) {
+                    if last_win_d_at.elapsed() < Duration::from_millis(120) {
                         return;
                     }
                     last_win_d_at = Instant::now();
@@ -3459,31 +3546,67 @@ fn main() {
                     dismiss_windows_start_menu_if_open();
 
                     // Toggle-back check: if user is ALREADY on the clean desktop (e.g. came here via Win+D or Alt+1/2/3)
-                    // and has a live previous stage (built-in browser like 仙逆 OR external app), probe whether any JS panel
-                    // is open; if none is open, immediately toggle back to that previous stage!
-                    let on_clean_desktop = is_deck_raised
-                        && !is_pinned_to_bottom()
-                        && (is_window_or_owned_foreground(hwnd) || is_windows_desktop_foreground())
-                        && !overview_open
-                        && !voice_overlay_open
-                        && !voice_overlay_preview_open
-                        && !had_search_over_stage;
-                    if on_clean_desktop
-                        && stage_memory
+                    // and has a live Win+D snapshot OR StageMemory target, probe whether any JS panel is open;
+                    // if none is open, immediately toggle back to the previously open app(s)!
+                    let has_live_win_d_target = win_d_snapshot_ext.iter().any(|&h| is_window_alive(h))
+                        || win_d_snapshot_browsers
+                            .iter()
+                            .any(|wid| browser_wins.iter().any(|b| b.win_id == *wid))
+                        || stage_memory
                             .resolve_live_target(
                                 |wid| browser_wins.iter().any(|b| b.win_id == wid),
                                 is_window_alive,
                             )
-                            .is_some()
-                    {
+                            .is_some();
+                    let on_clean_desktop = is_deck_raised
+                        && !is_pinned_to_bottom()
+                        && (is_window_or_owned_foreground(hwnd)
+                            || is_windows_desktop_foreground()
+                            || count_open_normal_windows() == 0)
+                        && !overview_open
+                        && !voice_overlay_open
+                        && !voice_overlay_preview_open
+                        && !had_search_over_stage;
+                    if on_clean_desktop && has_live_win_d_target {
+                        win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
                         last_stage_restore_at = Instant::now();
                         eval_home(&home_wv, &json!({ "type": "win_d_on_desktop_probe" }));
                         return;
                     }
 
-                    // Leaving an active app or built-in browser for desktop: capture it FIRST before minimizing!
-                    if let Some(st) = capture_current_stage_target(hwnd, &browser_wins, is_deck_raised) {
+                    // Leaving active app(s) or built-in browser for desktop: snapshot ALL open windows BEFORE minimizing!
+                    // Also fallback to `last_external_fg_shared` / `last_fg_before_deck` in case Explorer won the 1ms race.
+                    let visible_ext_now = list_visible_normal_window_hwnds();
+                    let open_bw_ids: Vec<u64> = browser_wins
+                        .iter()
+                        .filter(|b| !is_window_minimized(b.hwnd))
+                        .map(|b| b.win_id)
+                        .collect();
+                    let last_ext_tracked = last_external_fg_shared.load(Ordering::Relaxed);
+                    let live_stage = capture_current_stage_target(hwnd, &browser_wins, is_deck_raised);
+                    let primary_stage = resolve_win_d_fallback_target(
+                        live_stage,
+                        &visible_ext_now,
+                        last_ext_tracked,
+                        last_fg_before_deck,
+                        &open_bw_ids,
+                        is_window_alive,
+                    );
+                    if let Some(st) = primary_stage {
                         stage_memory.record(st, &cfg.settings.active_desktop_id);
+                    }
+                    let mut snap_ext = visible_ext_now;
+                    if let Some(StageTarget::ExternalWindow(ph)) = primary_stage {
+                        if ph != 0 && is_window_alive(ph) {
+                            snap_ext.retain(|&x| x != ph);
+                            snap_ext.insert(0, ph);
+                        }
+                    } else if snap_ext.is_empty() && last_ext_tracked != 0 && is_window_alive(last_ext_tracked) {
+                        snap_ext.push(last_ext_tracked);
+                    }
+                    if !snap_ext.is_empty() || !open_bw_ids.is_empty() {
+                        win_d_snapshot_ext = snap_ext;
+                        win_d_snapshot_browsers = open_bw_ids;
                     }
                     // Immediately stop & dismiss Cyberus Voice Overlay, listening, and TTS playback!
                     if voice_overlay_open || voice_overlay_preview_open {
@@ -5766,8 +5889,37 @@ fn main() {
                         return;
                     }
                     if from_win_d {
-                        if let Some(st) = capture_current_stage_target(hwnd, &browser_wins, is_deck_raised) {
+                        let visible_ext_now = list_visible_normal_window_hwnds();
+                        let open_bw_ids: Vec<u64> = browser_wins
+                            .iter()
+                            .filter(|b| !is_window_minimized(b.hwnd))
+                            .map(|b| b.win_id)
+                            .collect();
+                        let last_ext_tracked = last_external_fg_shared.load(Ordering::Relaxed);
+                        let live_stage = capture_current_stage_target(hwnd, &browser_wins, is_deck_raised);
+                        let primary_stage = resolve_win_d_fallback_target(
+                            live_stage,
+                            &visible_ext_now,
+                            last_ext_tracked,
+                            last_fg_before_deck,
+                            &open_bw_ids,
+                            is_window_alive,
+                        );
+                        if let Some(st) = primary_stage {
                             stage_memory.record(st, &cfg.settings.active_desktop_id);
+                        }
+                        let mut snap_ext = visible_ext_now;
+                        if let Some(StageTarget::ExternalWindow(ph)) = primary_stage {
+                            if ph != 0 && is_window_alive(ph) {
+                                snap_ext.retain(|&x| x != ph);
+                                snap_ext.insert(0, ph);
+                            }
+                        } else if snap_ext.is_empty() && last_ext_tracked != 0 && is_window_alive(last_ext_tracked) {
+                            snap_ext.push(last_ext_tracked);
+                        }
+                        if !snap_ext.is_empty() || !open_bw_ids.is_empty() {
+                            win_d_snapshot_ext = snap_ext;
+                            win_d_snapshot_browsers = open_bw_ids;
                         }
                         last_win_d_at = Instant::now();
                         overview_opened_by_win_tab = false;
@@ -5978,6 +6130,8 @@ fn main() {
                                     let _ = side_cards_wv.set_bounds(full_rect(scw.max(220) as u32, sch.max(280) as u32));
                                     let _ = side_cards_wv.set_visible(true);
                                     side_cards_visible = true;
+                                } else {
+                                    reassert_overlay_topmost(side_cards_hwnd);
                                 }
                                 eval_side_cards(&side_cards_wv, &payload);
                             } else if side_cards_visible {
@@ -6512,10 +6666,13 @@ fn main() {
                     if let Ok(msg) = serde_json::from_str::<Value>(&raw) {
                         if msg.get("type").and_then(|v| v.as_str()) == Some("activate_side_card") {
                             let kind = msg.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+                            win_d_snapshot_ext.clear();
+                            win_d_snapshot_browsers.clear();
                             if kind == "win" {
                                 if let Some(h) = msg.get("hwnd").and_then(|v| v.as_i64()) {
                                     if h != 0 {
                                         win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
+                                        last_stage_restore_at = Instant::now();
                                         let all_wins = snapshot_cached_running_windows();
                                         // Keep other open apps visible on screen so Alt+Tab & clicked apps coexist naturally!
                                         if focus_external_window_with_backdrop(hwnd, h as isize, &all_wins, false) {
@@ -6525,6 +6682,22 @@ fn main() {
                                             audio_ctrl.set_active(false);
                                             let _ = home_wv.evaluate_script("window.__deckPause && window.__deckPause(true);");
                                             stage_memory.record(StageTarget::ExternalWindow(h as isize), &cfg.settings.active_desktop_id);
+                                        } else {
+                                            eval_top_hud(
+                                                &top_hud_wv,
+                                                &json!({
+                                                    "type": "hud_push",
+                                                    "id": "uipi-sidecard-warn",
+                                                    "tag": "🛡",
+                                                    "text": "该窗口以管理员权限运行，系统限制非管理员一键拉起",
+                                                    "status": "warn",
+                                                    "fade_ms": 3400,
+                                                }),
+                                            );
+                                            send_toast(&home_wv, "🛡 该窗口以管理员权限运行，请用 Alt+Tab 或任务栏切换");
+                                        }
+                                        if side_cards_visible {
+                                            reassert_overlay_topmost(side_cards_hwnd);
                                         }
                                     }
                                 }
@@ -6532,11 +6705,15 @@ fn main() {
                                 if let Some(wid) = msg.get("win_id").and_then(|v| v.as_u64()) {
                                     if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
                                         win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
+                                        last_stage_restore_at = Instant::now();
                                         hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
                                         let _ = show_app_window_fullscreen(bw.hwnd, true);
                                         bw.window.set_focus();
                                         let _ = bw.webview.focus();
                                         stage_memory.record(StageTarget::BuiltinBrowser(wid), &cfg.settings.active_desktop_id);
+                                        if side_cards_visible {
+                                            reassert_overlay_topmost(side_cards_hwnd);
+                                        }
                                     }
                                 }
                             } else if kind == "item" {
@@ -8057,10 +8234,30 @@ fn main() {
                         "win_d_probe_result" => {
                             let had_panels = msg.get("had_panels").and_then(|v| v.as_bool()).unwrap_or(false);
                             if !had_panels {
-                                if let Some((target, saved_desk_id)) = stage_memory.resolve_live_target(
-                                    |wid| browser_wins.iter().any(|b| b.win_id == wid),
-                                    is_window_alive,
-                                ) {
+                                let live_snap_ext: Vec<isize> = win_d_snapshot_ext
+                                    .drain(..)
+                                    .filter(|&h| h != 0 && is_window_alive(h))
+                                    .collect();
+                                let live_snap_bw: Vec<u64> = win_d_snapshot_browsers
+                                    .drain(..)
+                                    .filter(|wid| browser_wins.iter().any(|b| b.win_id == *wid))
+                                    .collect();
+                                let resolved = stage_memory
+                                    .resolve_live_target(
+                                        |wid| browser_wins.iter().any(|b| b.win_id == wid),
+                                        is_window_alive,
+                                    )
+                                    .or_else(|| {
+                                        live_snap_ext
+                                            .first()
+                                            .map(|&h| (StageTarget::ExternalWindow(h), Some(cfg.settings.active_desktop_id.clone())))
+                                    })
+                                    .or_else(|| {
+                                        live_snap_bw
+                                            .last()
+                                            .map(|&wid| (StageTarget::BuiltinBrowser(wid), Some(cfg.settings.active_desktop_id.clone())))
+                                    });
+                                if let Some((target, saved_desk_id)) = resolved {
                                     win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
                                     last_stage_restore_at = Instant::now();
                                     overview_open = false;
@@ -8093,10 +8290,8 @@ fn main() {
                                                     HOME_STATE_DIRTY.store(true, Ordering::Relaxed);
                                                 }
                                             }
-                                            for other_bw in &browser_wins {
-                                                if other_bw.win_id != wid && !is_window_minimized(other_bw.hwnd) {
-                                                    minimize_window(other_bw.hwnd);
-                                                }
+                                            for &eh in live_snap_ext.iter().rev() {
+                                                restore_window_no_activate(eh);
                                             }
                                             if let Some(bw) = browser_wins.iter().find(|b| b.win_id == wid) {
                                                 hide_or_lower_deck(&window, hwnd, &home_wv, cfg.settings.desktop_mode, &mut is_visible, &mut is_deck_raised, None, false);
@@ -8108,6 +8303,7 @@ fn main() {
                                                     hwnd,
                                                     StageTarget::BuiltinBrowser(wid),
                                                     bw.hwnd.0 as isize,
+                                                    live_snap_ext,
                                                     cfg.settings.hide_taskbar,
                                                     orb_raw_g,
                                                     hud_raw_g,
@@ -8147,9 +8343,15 @@ fn main() {
                                                     HOME_STATE_DIRTY.store(true, Ordering::Relaxed);
                                                 }
                                             }
-                                            for bw in &browser_wins {
-                                                if !is_window_minimized(bw.hwnd) {
-                                                    minimize_window(bw.hwnd);
+                                            // Restore secondary open windows bottom-to-top first, then bring the primary window to top & focus!
+                                            for &eh in live_snap_ext.iter().rev() {
+                                                if eh != ext_h {
+                                                    restore_window_no_activate(eh);
+                                                }
+                                            }
+                                            for &bwid in &live_snap_bw {
+                                                if let Some(bw) = browser_wins.iter().find(|b| b.win_id == bwid) {
+                                                    let _ = show_app_window_fullscreen(bw.hwnd, false);
                                                 }
                                             }
                                             if focus_external_window_with_backdrop(hwnd, ext_h, &all_wins, false) {
@@ -8163,6 +8365,7 @@ fn main() {
                                                     hwnd,
                                                     StageTarget::ExternalWindow(ext_h),
                                                     ext_h,
+                                                    live_snap_ext,
                                                     cfg.settings.hide_taskbar,
                                                     orb_raw_g,
                                                     hud_raw_g,
@@ -8186,6 +8389,9 @@ fn main() {
                                 }
                             }
                             raise_deck_above_lingering_windows(hwnd);
+                            if side_cards_visible {
+                                reassert_overlay_topmost(side_cards_hwnd);
+                            }
                         }
                         "search_dismissed" => {
                             if let Some(prev_stage) = search_opened_over_stage.take() {
@@ -13035,4 +13241,46 @@ fn spawn_overview_batch_previews(
         }
         OVERVIEW_BATCH_IN_FLIGHT.store(false, Ordering::Release);
     });
+}
+
+#[cfg(test)]
+mod win_d_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_win_d_fallback_handles_explorer_foreground_race() {
+        let alive = |h: isize| matches!(h, 101 | 202 | 303);
+        // 1. Live target always wins
+        assert_eq!(
+            resolve_win_d_fallback_target(
+                Some(StageTarget::BuiltinBrowser(7)),
+                &[101],
+                202,
+                Some(303),
+                &[9],
+                alive,
+            ),
+            Some(StageTarget::BuiltinBrowser(7))
+        );
+        // 2. When Explorer already switched fg to Progman (live_target == None), use top visible external window
+        assert_eq!(
+            resolve_win_d_fallback_target(None, &[101, 202], 202, Some(303), &[], alive),
+            Some(StageTarget::ExternalWindow(101))
+        );
+        // 3. When Explorer already minimized visible windows 1ms earlier, fallback to last_external_fg_shared
+        assert_eq!(
+            resolve_win_d_fallback_target(None, &[], 202, Some(303), &[], alive),
+            Some(StageTarget::ExternalWindow(202))
+        );
+        // 4. When last_external_fg_shared is stale/dead, fallback to last_fg_before_deck
+        assert_eq!(
+            resolve_win_d_fallback_target(None, &[], 999, Some(303), &[], alive),
+            Some(StageTarget::ExternalWindow(303))
+        );
+        // 5. Fallback to open built-in browser if no external window is alive
+        assert_eq!(
+            resolve_win_d_fallback_target(None, &[], 0, None, &[4, 8], alive),
+            Some(StageTarget::BuiltinBrowser(8))
+        );
+    }
 }

@@ -863,6 +863,18 @@ impl WinDDetector {
         os_rwin: bool,
     ) -> bool {
         if is_injected {
+            // Remote desktop clients (ToDesk / RDP / RustDesk) deliver Win+D via SendInput (`hDevice == 0`),
+            // where OS GetAsyncKeyState(VK_LWIN/VK_RWIN) is genuinely held down while VK_D arrives.
+            if vkey == VK_D_U16 {
+                if is_break {
+                    self.d_held = false;
+                    return false;
+                }
+                if (os_lwin || os_rwin) && !self.d_held {
+                    self.d_held = true;
+                    return true;
+                }
+            }
             return false;
         }
         match vkey {
@@ -903,10 +915,36 @@ impl WinDDetector {
 }
 
 pub fn set_pinned_to_bottom(hwnd: HWND, pinned: bool) {
-    PINNED_TO_BOTTOM.store(pinned, Ordering::Relaxed);
     if pinned {
+        // CRITICAL: Strip WS_EX_TOPMOST BEFORE enabling PINNED_TO_BOTTOM!
+        // Otherwise `imdeck_wndproc` intercepts `WM_WINDOWPOSCHANGING` and rewrites
+        // `HWND_NOTOPMOST` -> `HWND_BOTTOM`, leaving ImmersiveDeck glued at the bottom
+        // of the TOPMOST band covering all restored normal apps!
+        PINNED_TO_BOTTOM.store(false, Ordering::Relaxed);
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+        PINNED_TO_BOTTOM.store(true, Ordering::Relaxed);
         send_to_desktop_bottom(hwnd);
+    } else {
+        PINNED_TO_BOTTOM.store(false, Ordering::Relaxed);
     }
+}
+
+/// Pure helper for `WM_WINDOWPOSCHANGING`: decides whether `hwndInsertAfter` should be rewritten
+/// to `HWND_BOTTOM` when `pinned_to_bottom` is enabled. Never intercepts `HWND_NOTOPMOST` so
+/// stripping `WS_EX_TOPMOST` always succeeds cleanly!
+#[inline]
+pub fn should_force_bottom_zorder(pinned_to_bottom: bool, insert_after_raw: isize) -> bool {
+    pinned_to_bottom && insert_after_raw != HWND_NOTOPMOST.0 as isize
 }
 
 pub fn set_desktop_backdrop_locked(locked: bool) {
@@ -937,7 +975,10 @@ unsafe extern "system" fn imdeck_wndproc(
             if DESKTOP_BACKDROP_LOCKED.load(Ordering::Relaxed) {
                 (*wp).flags.0 &= !0x0080; // clear SWP_HIDEWINDOW
             }
-            if PINNED_TO_BOTTOM.load(Ordering::Relaxed) {
+            if should_force_bottom_zorder(
+                PINNED_TO_BOTTOM.load(Ordering::Relaxed),
+                (*wp).hwndInsertAfter.0 as isize,
+            ) {
                 (*wp).hwndInsertAfter = HWND_BOTTOM;
                 (*wp).flags &= !SWP_NOZORDER;
             }
@@ -2555,23 +2596,44 @@ pub fn apply_toolwindow_overlay_style(hwnd: HWND) {
 
 fn force_foreground(hwnd: HWND) {
     unsafe {
+        let _ = AllowSetForegroundWindow(u32::MAX);
         let fg = GetForegroundWindow();
         let fg_tid = if !fg.0.is_null() {
             GetWindowThreadProcessId(fg, None)
         } else {
             0
         };
-        let my_tid = GetCurrentThreadId();
-        if fg_tid != 0 && fg_tid != my_tid {
-            let _ = AttachThreadInput(fg_tid, my_tid, true);
-            let _ = BringWindowToTop(hwnd);
-            let _ = SetForegroundWindow(hwnd);
-            SwitchToThisWindow(hwnd, true);
-            let _ = AttachThreadInput(fg_tid, my_tid, false);
+        let target_tid = if !hwnd.0.is_null() {
+            GetWindowThreadProcessId(hwnd, None)
         } else {
-            let _ = BringWindowToTop(hwnd);
-            let _ = SetForegroundWindow(hwnd);
-            SwitchToThisWindow(hwnd, true);
+            0
+        };
+        let my_tid = GetCurrentThreadId();
+        let attach_fg = fg_tid != 0 && fg_tid != my_tid;
+        let attach_target = target_tid != 0 && target_tid != my_tid && target_tid != fg_tid;
+        if attach_fg {
+            let _ = AttachThreadInput(fg_tid, my_tid, true);
+        }
+        if attach_target {
+            let _ = AttachThreadInput(target_tid, my_tid, true);
+        }
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        let _ = SetForegroundWindow(hwnd);
+        SwitchToThisWindow(hwnd, true);
+        if attach_target {
+            let _ = AttachThreadInput(target_tid, my_tid, false);
+        }
+        if attach_fg {
+            let _ = AttachThreadInput(fg_tid, my_tid, false);
         }
     }
 }
@@ -3392,6 +3454,99 @@ pub fn minimize_all_via_shell() {
     }
 }
 
+/// Lists all currently visible, non-minimized, non-cloaked normal external windows in top-to-bottom Z-order.
+/// Used by `Win+D` to snapshot every open app before minimizing so pressing `Win+D` again restores them all cleanly.
+pub fn list_visible_normal_window_hwnds() -> Vec<isize> {
+    struct ListCtx {
+        my_pid: u32,
+        out: Vec<isize>,
+    }
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut ListCtx);
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex & WS_EX_TOOLWINDOW.0) != 0 && (ex & WS_EX_APPWINDOW.0) == 0 {
+            return BOOL(1);
+        }
+        let mut cloaked: u32 = 0;
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return BOOL(1);
+        }
+        if GetWindowTextLengthW(hwnd) <= 0 {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == ctx.my_pid {
+            return BOOL(1);
+        }
+        let mut cbuf = [0u16; 48];
+        let cn = GetClassNameW(hwnd, &mut cbuf);
+        if cn > 0 {
+            let cls = String::from_utf16_lossy(&cbuf[..cn as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "MultitaskingViewFrame"
+            ) {
+                return BOOL(1);
+            }
+        }
+        if let Some(stem) = query_process_exe_stem(pid) {
+            if is_ignored_shell_helper_stem(&stem) {
+                return BOOL(1);
+            }
+        }
+        ctx.out.push(hwnd.0 as isize);
+        BOOL(1)
+    }
+
+    let mut ctx = ListCtx {
+        my_pid: unsafe { GetCurrentProcessId() },
+        out: Vec::new(),
+    };
+    unsafe {
+        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut ctx as *mut ListCtx as isize));
+    }
+    ctx.out
+}
+
+/// Restores a minimized external window without stealing final focus (used to restore secondary windows
+/// during a two-way `Win+D` toggle-back before focusing the primary active window on top).
+pub fn restore_window_no_activate(hwnd_val: isize) {
+    if hwnd_val == 0 {
+        return;
+    }
+    let hwnd = HWND(hwnd_val as *mut _);
+    unsafe {
+        if !IsWindow(hwnd).as_bool() {
+            return;
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            }
+        } else {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
 pub fn minimize_other_normal_windows(exclude_hwnd: Option<isize>) {
     struct MinCtx {
         my_pid: u32,
@@ -3527,12 +3682,20 @@ unsafe fn focus_external_window_core(
 ) -> WindowFocusOutcome {
         let mut target_pid = 0u32;
         GetWindowThreadProcessId(target, Some(&mut target_pid));
+        let _ = AllowSetForegroundWindow(u32::MAX);
         if target_pid != 0 {
             let _ = AllowSetForegroundWindow(target_pid);
         }
-        // Bring target window on screen FIRST so there is ZERO blank/old-desktop frame during rapid switching!
+        // Strip WS_EX_TOPMOST & pin ImmersiveDeck to normal HWND_BOTTOM FIRST (still visible as continuous
+        // backdrop with zero old-desktop flash, while guaranteeing it NEVER stays TOPMOST over the target app!)
+        set_pinned_to_bottom(imdeck_hwnd, true);
+
+        // Bring target window on screen & focus cleanly above ImmersiveDeck backdrop!
         if target_iconic {
             let _ = ShowWindow(target, SW_RESTORE);
+            if IsIconic(target).as_bool() {
+                let _ = ShowWindowAsync(target, SW_RESTORE);
+            }
             SwitchToThisWindow(target, true);
         } else {
             let _ = ShowWindow(target, SW_SHOW);
@@ -3556,18 +3719,6 @@ unsafe fn focus_external_window_core(
             SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
         );
         force_foreground(target);
-
-        // Pin ImmersiveDeck cleanly as continuous bottom backdrop (never hidden!)
-        set_pinned_to_bottom(imdeck_hwnd, true);
-        let _ = SetWindowPos(
-            imdeck_hwnd,
-            HWND_NOTOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
         send_to_desktop_bottom(imdeck_hwnd);
 
         // Minimize other un-minimized windows AFTER target is already covering the screen (async so busy external apps never stall UI!)
@@ -4863,9 +5014,10 @@ pub fn show_top_hud_overlay_top_right(hwnd: HWND, offset_x: i32, offset_y: i32) 
 pub fn compute_side_cards_rect(mon: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
     let (mx, my, mw, mh) = mon;
     let scale = (mw as f32 / 1920.0).clamp(1.0, 1.35);
-    // Generous transparent gutter around cards so drop-shadows fade to 0% alpha well inside HWND edges (zero grey frame!)
-    let w = (324.0 * scale).round() as i32;
-    let h = (468.0 * scale).round().min((mh - 96).max(340) as f32) as i32;
+    // Tight yet shadow-safe transparent gutter around the 3D right-edge cards:
+    // drop-shadows fade to 0% alpha inside HWND edges (zero grey frame!) without blocking clicks on underlying apps!
+    let w = (274.0 * scale).round() as i32;
+    let h = (452.0 * scale).round().min((mh - 96).max(340) as f32) as i32;
     let x = mx + mw - w - (4.0 * scale).round() as i32;
     let y = my + ((mh - h) / 2).max(28);
     (x, y, w, h)
@@ -6331,5 +6483,16 @@ mod tests {
         // Release resets cleanly
         assert_eq!(st.step(false, 100, (248, 12, 900, 600), 3, 0, 2600), None);
         assert!(!st.confirmed_move);
+    }
+
+    #[test]
+    fn pinned_bottom_zorder_guard_never_blocks_notopmost_demotion() {
+        assert!(!should_force_bottom_zorder(false, HWND_TOP.0 as isize));
+        assert!(should_force_bottom_zorder(true, HWND_TOP.0 as isize));
+        assert!(should_force_bottom_zorder(true, HWND_TOPMOST.0 as isize));
+        assert!(
+            !should_force_bottom_zorder(true, HWND_NOTOPMOST.0 as isize),
+            "HWND_NOTOPMOST must NEVER be rewritten to HWND_BOTTOM, or WS_EX_TOPMOST stays stuck above restored apps!"
+        );
     }
 }

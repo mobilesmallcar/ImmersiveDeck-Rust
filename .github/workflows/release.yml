@@ -1,0 +1,111 @@
+name: Release (Zero-DLL Single-EXE & Portable Bundle)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Build Zero-DLL MSVC Single-EXE & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable MSVC toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check ui/app.js
+          node --check ui/island.js
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Build static Zero-DLL deck-alttab.exe (MSVC + crt-static)
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --target x86_64-pc-windows-msvc --bin deck-alttab
+
+      - name: Build Zero-DLL Single-EXE ImmersiveDeck.exe (static WebView2Loader + crt-static + embedded deck-alttab)
+        shell: pwsh
+        run: |
+          $bridgePath = (Resolve-Path "target\x86_64-pc-windows-msvc\release\deck-alttab.exe").Path
+          $env:IMDECK_EMBED_BRIDGE_EXE = $bridgePath
+          $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo build --release --target x86_64-pc-windows-msvc --bin immersive-deck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Stage into target\release so package_release.ps1 reuses exact MSVC static binaries
+          New-Item -ItemType Directory -Force -Path "target\release" | Out-Null
+          Copy-Item -Force "target\x86_64-pc-windows-msvc\release\immersive-deck.exe" "target\release\immersive-deck.exe"
+          Copy-Item -Force "target\x86_64-pc-windows-msvc\release\deck-alttab.exe" "target\release\deck-alttab.exe"
+
+      - name: Verify ZERO external DLL dependencies (no WebView2Loader.dll, no VCRUNTIME140.dll)
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Filter "dumpbin.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'Hostx64\\x64\\dumpbin\.exe$' } |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $dumpbin) { throw "dumpbin.exe not found on windows-latest" }
+          foreach ($bin in @("target\release\immersive-deck.exe", "target\release\deck-alttab.exe")) {
+            Write-Host "=== Imports for $bin ==="
+            $out = & $dumpbin /dependents $bin | Out-String
+            Write-Host $out
+            foreach ($forbidden in @("WebView2Loader.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "MSVCP140.dll", "libgcc_s", "libstdc++")) {
+              if ($out -match [regex]::Escape($forbidden)) {
+                throw "FORBIDDEN external DLL dependency detected in ${bin}: $forbidden"
+              }
+            }
+          }
+          Write-Host "VERIFIED: 100% Zero-DLL self-contained Windows x64 binaries!"
+
+      - name: Package Portable ZIP & Standalone Single-EXE
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 -SkipBuild -Version $tag
+          Copy-Item -Force "target\release\immersive-deck.exe" "dist\ImmersiveDeck.exe"
+          Get-ChildItem "dist" | Select-Object Name, Length
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: "ImmersiveDeck ${{ inputs.tag || github.ref_name }} · 零 DLL 单文件直启 & Win+D 双向切回"
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## 🚀 下载方式（任选其一，零命令行、零缺 DLL）
+
+            1. **🟢 单文件极简版：`ImmersiveDeck.exe`**（推荐！仅 1 个文件）
+               - **彻底消除 `WebView2Loader.dll` 与 `VCRUNTIME140.dll` 缺失报错**（MSVC 静态编译 `WebView2LoaderStatic.lib` + `+crt-static`，并内嵌 `deck-alttab.exe` 微桥接）。
+               - 下载后放到任意位置**直接双击即可运行**，开箱即用空间桌面、无痕浏览器、`Alt+Tab` / `Win+Tab` / `Win+D` 双向切换、截图、剪贴板、系统监控与显示器调光，**无需 PowerToys、无需敲任何命令**！
+               - 开机自启只需在主舱按 `Tab` 打开设置一键开启即可。
+            2. **📦 完整便携包：`ImmersiveDeck-${{ inputs.tag || github.ref_name }}-Windows-x64.zip`**
+               - 包含同款零 DLL 主程序，额外附带 **`一键安装语音环境(可选).bat`**（如需「赛博斯」离线语音唤醒与居中动态歌词）及 **`一键恢复原生Windows.bat`**（1 秒无损退回原生 Windows）。
+
+            ### ✨ 本版核心更新
+            - **零 DLL 单文件直启**：彻底解决部分用户未解压或单拎主程序报「缺少 `WebView2Loader.dll`」问题；精简版 Win10 若缺系统 WebView2 Runtime 将弹窗友好引导。
+            - **`Win+D` 双向完美切换**：第 1 下快照并隐藏全部打开的窗口切回空间桌面，第 2 下自动卸除主舱置顶并整组恢复刚才的应用（完整兼容本地实体键盘与 ToDesk/RDP 远程桌面，且微桥接自动吞键避免与资源管理器 ShowDesktop 冲突）。
+            - **右侧 3D 悬浮卡片随时可点**：重构为 `pointerdown` + `pointerup` + `click` 三重防丢点击并升级跨线程强前台拉起，点击后稳保置顶，零窗时自动展示常驻卡片。
+          files: |
+            dist/ImmersiveDeck.exe
+            dist/ImmersiveDeck-*-Windows-x64.zip

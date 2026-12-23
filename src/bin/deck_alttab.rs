@@ -8,7 +8,8 @@
 //! - Self-terminates immediately when its parent `ImmersiveDeck.exe` exits.
 
 use immersive_deck::alttab_bridge::{
-    AltTabHookMachine, BridgeAction, HookDisposition, WM_DECK_ALTTAB_BRIDGE,
+    AltTabHookMachine, BridgeAction, HookDisposition, VK_D_U32, VK_LWIN_U32, VK_RWIN_U32,
+    WM_DECK_ALTTAB_BRIDGE,
 };
 use immersive_deck::window_mgr::is_fullscreen_game_active;
 use std::path::Path;
@@ -25,8 +26,9 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    keybd_event, GetAsyncKeyState, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_LMENU, VK_LSHIFT,
-    VK_LWIN, VK_MENU, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_TAB,
+    keybd_event, GetAsyncKeyState, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_CONTROL, VK_LCONTROL,
+    VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
@@ -191,6 +193,12 @@ unsafe fn query_async_shift() -> bool {
         || ((GetAsyncKeyState(VK_RSHIFT.0 as i32) as u16) & 0x8000) != 0
 }
 
+unsafe fn query_async_ctrl() -> bool {
+    ((GetAsyncKeyState(VK_CONTROL.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_LCONTROL.0 as i32) as u16) & 0x8000) != 0
+        || ((GetAsyncKeyState(VK_RCONTROL.0 as i32) as u16) & 0x8000) != 0
+}
+
 unsafe fn query_async_tab() -> bool {
     ((GetAsyncKeyState(VK_TAB.0 as i32) as u16) & 0x8000) != 0
 }
@@ -207,8 +215,11 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
             let os_alt = ll_alt || query_async_alt();
             let os_win = query_async_win();
             let os_shift = query_async_shift();
+            let os_ctrl = query_async_ctrl();
 
-            let need_host_check = kb.vkCode == 0x09 && is_keydown && !is_injected;
+            let need_host_check =
+                (kb.vkCode == 0x09 && is_keydown && !is_injected)
+                    || (kb.vkCode == VK_D_U32 && is_keydown && os_win && !os_alt && !os_ctrl);
             let host_ready = if need_host_check {
                 resolve_live_host_hwnd().is_some() && !is_external_fullscreen_game()
             } else {
@@ -217,16 +228,27 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
 
             let cell = MACHINE.get_or_init(|| Mutex::new(AltTabHookMachine::new()));
             if let Ok(mut m) = cell.lock() {
-                let (disp, act) = m.on_key(
-                    kb.vkCode,
-                    is_keyup,
-                    is_injected,
-                    os_alt,
-                    os_win,
-                    os_shift,
-                    host_ready,
-                    now_ms(),
-                );
+                let win_d_res = if kb.vkCode == VK_D_U32
+                    || (is_keyup && matches!(kb.vkCode, VK_LWIN_U32 | VK_RWIN_U32) && m.is_win_d_active())
+                {
+                    m.on_win_d_key(kb.vkCode, is_keyup, os_win, os_alt, os_ctrl, host_ready)
+                } else {
+                    None
+                };
+                let (disp, act) = if let Some(res) = win_d_res {
+                    res
+                } else {
+                    m.on_key(
+                        kb.vkCode,
+                        is_keyup,
+                        is_injected,
+                        os_alt,
+                        os_win,
+                        os_shift,
+                        host_ready,
+                        now_ms(),
+                    )
+                };
                 drop(m);
                 if let Some(a) = act {
                     dispatch_bridge_action(a);
