@@ -25,7 +25,7 @@
 param(
     [switch]$SkipBuild,
     [switch]$FullModels,
-    [string]$Version = "v1.1.1"
+    [string]$Version = "v1.1.3"
 )
 
 $ErrorActionPreference = "Stop"
@@ -96,7 +96,7 @@ if ($BridgeSrc) {
 
 # 4. Companion Python workers & Studio cockpits neatly placed in runtime\scripts\
 Write-Host "[3/4] Packing companion scripts into runtime\scripts\..." -ForegroundColor Cyan
-foreach ($f in @("sensevoice_worker.py", "tts_worker.py", "music_worker.py", "cua_agent.py", "gui_agent.py", "cyberus_guardian.py", "restore_windows.ps1", "requirements.txt")) {
+foreach ($f in @("sensevoice_worker.py", "tts_worker.py", "music_worker.py", "cua_agent.py", "gui_agent.py", "cyberus_guardian.py", "elevate_imdeck.ps1", "restore_windows.ps1", "requirements.txt")) {
     $src = Join-Path $RepoRoot "scripts\$f"
     if (Test-Path $src) { Copy-Item $src (Join-Path $RuntimeScripts $f) }
 }

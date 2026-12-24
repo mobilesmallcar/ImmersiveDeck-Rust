@@ -73,7 +73,10 @@ use immersive_deck::gemini_studio::{
     run_banana_generation, run_text_creation, run_tts_generation, save_gemini_api_key,
 };
 use immersive_deck::lan_share::LanShareController;
-use immersive_deck::launcher::{launch_target, pick_path_dialog, set_auto_start};
+use immersive_deck::launcher::{
+    apply_elevated_autostart_cli, is_current_process_elevated, launch_self_elevated_mode,
+    launch_target, pick_path_dialog, set_auto_start,
+};
 use immersive_deck::media_server::{
     authorize_temp_preview_file, canonicalize_allow_roots, percent_encode, MediaServerHandle,
 };
@@ -919,6 +922,7 @@ fn sync_home_state_force(home: &WebView, cfg: &AppConfig, media: &MediaServerHan
         "calendar_upcoming": build_upcoming_occurrences(&cfg.calendar_events, local_solar_today()),
         "has_api_key": has_api_key,
         "has_tts_api_key": has_tts_key,
+        "is_elevated": is_current_process_elevated(),
         "media_base": format!("http://127.0.0.1:{}", media.port),
         "media_token": media.token,
     });
@@ -1493,6 +1497,17 @@ fn ensure_webview2_runtime_available() -> bool {
 }
 
 fn main() {
+    // Short-lived elevated helper invocation triggered via Windows UAC ("runas") from Settings UI.
+    // Runs BEFORE WebView2 & single-instance mutex so it cleanly updates Task Scheduler and relaunches!
+    let cli_args: Vec<String> = std::env::args().collect();
+    if cli_args.iter().any(|a| a == "--apply-elevated-autostart" || a == "--revert-elevated-autostart") {
+        let enable = cli_args.iter().any(|a| a == "--apply-elevated-autostart");
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = apply_elevated_autostart_cli(enable, &exe);
+        }
+        return;
+    }
+
     if !ensure_webview2_runtime_available() {
         return;
     }
@@ -9182,6 +9197,33 @@ fn main() {
                                 }
                                 Err(e) => send_toast(&home_wv, &e),
                             }
+                        }
+                        "toggle_elevated_autostart" => {
+                            let enable = msg
+                                .get("enable")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(!is_current_process_elevated());
+                            if enable && !cfg.settings.auto_start {
+                                cfg.settings.auto_start = true;
+                                save_config_async(&config_path, &cfg);
+                            }
+                            let p_elev = proxy.clone();
+                            send_toast(
+                                &home_wv,
+                                if enable {
+                                    "🛡️ 请在弹出的系统 UAC 窗口中点「是」，完成后将自动以最高权限重启（以后开机免弹窗）"
+                                } else {
+                                    "🛡️ 请在弹出的系统 UAC 窗口中点「是」，完成后将退回普通权限重启"
+                                },
+                            );
+                            thread::spawn(move || {
+                                if let Err(err) = launch_self_elevated_mode(enable) {
+                                    let _ = p_elev.send_event(UserEvent::SendToHome(json!({
+                                        "type": "toast",
+                                        "message": err,
+                                    })));
+                                }
+                            });
                         }
                         "toggle_taskbar" => {
                             let hide = msg

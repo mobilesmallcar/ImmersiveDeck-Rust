@@ -2,6 +2,14 @@
 
 All notable changes to **ImmersiveDeck** are documented in this file.
 
+## [v1.1.3] - 2026-12-24
+
+### ✨ New Features
+- **🛡️ 单文件内置「一键最高权限自启（免 UAC 弹窗）」开关**：
+  - 无需外部脚本或命令行！在主舱按 `Tab` 打开设置中心 → 常用动作，点击 **「🛡️ 开启最高权限自启（适配无畏契约）」**（实时显示当前权限状态，开启后显示 `🛡️ 最高权限运行中 (0x3000) · 点此退回`）。
+  - 点击后由 `ImmersiveDeck.exe` 原生调用系统标准 UAC 授权（仅需点一次「是」），自动用当前 `exe` 路径注册 `RunLevel=Highest` 的 `ImmersiveDeck_CyberusService` 计划任务、清理普通权限 `HKCU\Run` 竞争项并立刻重启为 `0x3000` 同级运行——以后每次开机永久免 UAC 弹窗，彻底打通 WeGame / 无畏契约等管理员游戏的 `Alt+Tab` / `Win+Tab` / `Alt+1/2/3` 焦点切换；并支持随时一键退回普通权限。
+- **📦 便携包同步收录 `runtime/scripts/elevate_imdeck.ps1`** 便于高级用户按需手工管理。
+
 ## [v1.1.2] - 2026-12-24
 
 ### ✨ New Features

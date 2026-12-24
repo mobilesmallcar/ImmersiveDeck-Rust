@@ -388,6 +388,14 @@ function syncSettingsUI() {
   if (chkWinS) chkWinS.checked = s.win_key_deck_search !== false;
   const chkAltTab = document.getElementById('chkNativeAltTab');
   if (chkAltTab) chkAltTab.checked = s.native_alttab_enabled !== false;
+  const elevOn = !!state.isElevated;
+  const elevBtn = document.getElementById('btnToggleElevatedMode');
+  if (elevBtn) {
+    elevBtn.textContent = elevOn ? '🛡️ 最高权限运行中 (0x3000) · 点此退回' : '🛡️ 开启最高权限自启（适配无畏契约）';
+    elevBtn.style.borderColor = elevOn ? 'rgba(52,211,153,0.72)' : '';
+    elevBtn.style.background = elevOn ? 'rgba(16,185,129,0.20)' : '';
+    elevBtn.style.color = elevOn ? '#d1fae5' : '';
+  }
   const incogOn = !!s.browser_incognito_mode;
   const incogBtn = document.getElementById('btnToggleIncognitoHub');
   if (incogBtn) {
@@ -7310,6 +7318,7 @@ window.__onRustEvent = (msg) => {
     if (Array.isArray(msg.capabilities)) state.capabilities = msg.capabilities;
     if (typeof msg.has_api_key === 'boolean') state.hasApiKey = msg.has_api_key;
     if (typeof msg.has_tts_api_key === 'boolean') state.hasTtsApiKey = msg.has_tts_api_key;
+    if (typeof msg.is_elevated === 'boolean') state.isElevated = msg.is_elevated;
     if (msg.media_base) state.mediaBase = msg.media_base;
     if (msg.media_token) state.mediaToken = msg.media_token;
 
@@ -9246,6 +9255,10 @@ document.getElementById('btnToggleIncognitoHub')?.addEventListener('click', () =
   const next = !state.config?.settings?.browser_incognito_mode;
   saveSettingsPatch({ browser_incognito_mode: next });
   showToast(next ? '🕶 已开启全局无痕浏览（主舱与赛博斯打开的网页全部不留痕）' : '已关闭全局无痕浏览，恢复正常浏览');
+});
+document.getElementById('btnToggleElevatedMode')?.addEventListener('click', () => {
+  const nextEnable = !state.isElevated;
+  post('toggle_elevated_autostart', { enable: nextEnable });
 });
 document.getElementById('btnOpenIncognitoNow')?.addEventListener('click', () => {
   toggleSettingsDrawer(false);

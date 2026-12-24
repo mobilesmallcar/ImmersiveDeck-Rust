@@ -89,7 +89,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
-          name: "ImmersiveDeck ${{ inputs.tag || github.ref_name }} · 万年历生日管家、无畏契约零侵入切窗 & 零 DLL 单文件"
+          name: "ImmersiveDeck ${{ inputs.tag || github.ref_name }} · 内置一键最高权限自启、万年历生日管家 & 零 DLL 单文件"
           generate_release_notes: true
           make_latest: true
           body: |
@@ -98,15 +98,15 @@ jobs:
             1. **🟢 单文件极简版：`ImmersiveDeck.exe`**（推荐！仅 1 个文件）
                - **零外部 DLL 依赖**（MSVC 静态编译 `WebView2LoaderStatic.lib` + `+crt-static`，并内嵌 `deck-alttab.exe` 微桥接）。
                - 下载后放到任意位置**直接双击即可运行**，无需 PowerToys、无需敲任何命令！
+               - **打 WeGame / 无畏契约等管理员游戏？** 直接在主舱按 `Tab` 打开设置 → 点击 **「🛡️ 开启最高权限自启（适配无畏契约）」**，弹 UAC 点一次「是」即可永久免 UAC 弹窗以最高权限（`0x3000`）开机自启，也可随时一键退回普通权限。
             2. **📦 完整便携包：`ImmersiveDeck-${{ inputs.tag || github.ref_name }}-Windows-x64.zip`**
-               - 包含同款零 DLL 主程序，附带 **`一键安装语音环境(可选).bat`**、**`一键恢复原生Windows.bat`** 与管理员游戏同级提权脚本 **`scripts/elevate_imdeck.ps1`**。
+               - 包含同款零 DLL 主程序，附带 **`一键安装语音环境(可选).bat`** 与 **`一键恢复原生Windows.bat`**。
 
             ### ✨ 本版核心更新
-            - **📅 VisionOS 万年历与身份证公历/农历生日管家**：内置 1900–2100 纯 Rust 农历/节气/干支引擎；粘贴 18 位身份证号秒提生日并立即丢弃原号不落盘，自动换算今年公历/农历双标注日期，`Win` 搜索「生日/过生/人名」秒出倒计时并自动同步右上角待办提醒。
-            - **🤖 赛博斯自然语言直达反重力与日历工具**：支持「调起反重力 / 交给反重力……」0ms 直连执行与语音/文字查改日历生日。
-            - **🎮 电竞游戏零侵入切窗与 `0x3000` 同级提权方案**：彻底禁用对游戏进程（无畏契约 / LoL / Unreal 等）的 `AttachThreadInput`、`SW_MINIMIZE/SC_MINIMIZE`、`TOPMOST` 双切和 `PrintWindow` 截屏；游戏前台静默每 4 秒取色与悬浮层置顶；附 `scripts/elevate_imdeck.ps1` 一键开启管理员同级免 UAC 开机自启。
-            - **🎬 250MB / 50Mbps 高码率动态壁纸竞态根治**：移除 700ms 误打断重载与 `desktop_fast_switch` 重复重入，后台轻量 `metadata` 预读零重建续播 + 视频流 `16 MiB` 分片限窗。
-            - **🚀 强保障开机必自启**：退出当前会话不再禁用自启任务，守护进程跨重启自动清旗标确保每次开机必自启。
+            - **🛡️ 单文件原生内置「一键最高权限自启」开关**：单拎 `ImmersiveDeck.exe` 也能在设置中心实时查看权限状态并 1 键切换最高权限（`0x3000` 免 UAC 开机自启）/ 普通权限（`0x2000`），无需任何外部脚本。
+            - **📅 VisionOS 万年历与身份证公历/农历生日管家**：1900–2100 农历/节气/干支，粘贴身份证秒提生日并立即抹除原号，`Win` 搜「生日/过生/人名」秒出倒计时并自动同步待办提醒。
+            - **🎮 电竞游戏零侵入切窗**：禁用对游戏进程的 `AttachThreadInput`、`SW_MINIMIZE/SC_MINIMIZE`、`TOPMOST` 双切和 `PrintWindow` 截屏，游戏前台自动静默 4s 截屏与悬浮置顶。
+            - **🎬 250MB / 50Mbps 高码率壁纸竞态根治 & 强保障开机自启**。
           files: |
             dist/ImmersiveDeck.exe
             dist/ImmersiveDeck-*-Windows-x64.zip

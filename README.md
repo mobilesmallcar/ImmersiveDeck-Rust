@@ -151,7 +151,7 @@ ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐
 ### 阶段一：🟢 零安装 · 单文件双击即用（零 DLL 报错、零命令行、无需 PowerToys）
 只要是 **Windows 10 / 11 (x64)**（Win11 系统自带 Edge WebView2），前往 **[GitHub Releases](https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest)**：
 - **极简单文件**：直接下载 **`ImmersiveDeck.exe`**（已静态打包 `WebView2LoaderStatic`、`CRT` 及 `deck-alttab` 切窗微桥接，**零外部 DLL 依赖**），放任意目录**双击即可运行**，开机自启在设置中心（`Tab`）一键开启即可，**无需执行任何命令行、无需安装 PowerToys 或 Python**！
-- **完整便携包**：如需可选的离线语音与 1 秒应急恢复脚本，可下载 **`ImmersiveDeck-v1.1.2-Windows-x64.zip`** 解压后运行。
+- **完整便携包**：如需可选的离线语音与 1 秒应急恢复脚本，可下载 **`ImmersiveDeck-v1.1.3-Windows-x64.zip`** 解压后运行。
 
 双击打开后，以下核心能力 **100% 立即可用**：
 - ✅ **4K 60FPS 动态视频 / 图片壁纸引擎 + Steam `Wallpaper Engine` 本地创意工坊壁纸库自动扫描直读** + `Alt+L` 动态壁纸锁屏
@@ -220,7 +220,7 @@ ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐
 2. **全屏/无边框游戏零后台开销**：当检测到全屏或无边框全屏游戏处于前台时，动态壁纸解码、WebView2 动画帧、每 4 秒取色/悬浮层置顶巡检、音频频谱采样、系统通知检查与监控轮询全部自动休眠，把 100% CPU/GPU/显存带宽留给游戏。
 3. **管理员权限游戏（如 WeGame 启动的无畏契约）一键同级提权（免 UAC 弹窗开机自启）**：
    - WeGame 等启动器以管理员高权限（`0x3000`）运行游戏，若主舱停留在普通权限（`0x2000`），Windows 内核 UIPI 会限制跨权限焦点交接（导致 `Win+Tab` / `Alt+Tab` 切回游戏偶尔需要再点一下鼠标）。
-   - **一键升级到最高权限（`RunLevel=Highest`）**：以管理员身份运行仓库中的 [`scripts/elevate_imdeck.ps1`](./scripts/elevate_imdeck.ps1)（只需点一次系统 UAC 确认），脚本会将计划任务 `ImmersiveDeck_CyberusService` 与 `ImmersiveDeck_Guardian` 升级为 `RunLevel=Highest`，同时移除普通权限 `HKCU\Run` 竞争项并立刻重启为 `0x3000` 同级进程——**以后每次开机自动免 UAC 弹窗以最高权限运行**。
+   - **主舱内置一键切换（单文件 EXE 直接支持，零脚本/零命令行）**：在主舱按 `Tab` 打开设置中心 → 常用动作 → 点击 **「🛡️ 开启最高权限自启（适配无畏契约）」**，在弹出的系统 UAC 窗口点一次「是」，程序会自动为当前 `ImmersiveDeck.exe` 注册 `RunLevel=Highest` 计划任务、清理普通权限 `HKCU\Run` 竞争项并立刻以 `0x3000` 重启——**以后每次开机自动免 UAC 弹窗以最高权限运行**；再次点击同一按钮即可随时一键退回普通权限（开发者/便携包用户也可按需运行 [`scripts/elevate_imdeck.ps1`](./scripts/elevate_imdeck.ps1)）。
    - **游戏内防黑屏建议**：双显卡笔记本（如 RTX 5060 + 核显）建议在 NVIDIA 控制面板将「管理显示模式」设为 **仅限 NVIDIA GPU**，并在游戏内使用 **全屏窗口化**（与桌面分辨率/刷新率一致），即可实现 0 黑屏秒切。
 4. **个人隐私零上传**：所有配置、浏览足迹与用户自行填写的 API 密钥均只保存在本机 `%LOCALAPPDATA%\ImmersiveDeck\` 目录，仓库与便携打包脚本内置防泄露校验。
 
