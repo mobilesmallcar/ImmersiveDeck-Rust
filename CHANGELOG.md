@@ -2,7 +2,7 @@
 
 All notable changes to **ImmersiveDeck** are documented in this file.
 
-## [Unreleased]
+## [v1.1.2] - 2026-12-24
 
 ### ✨ New Features
 - **📅 VisionOS 万年历与身份证公历/农历生日管家 (`src/lunar_cal.rs`)**

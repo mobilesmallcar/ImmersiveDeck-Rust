@@ -89,23 +89,24 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
-          name: "ImmersiveDeck ${{ inputs.tag || github.ref_name }} · 零 DLL 单文件直启 & Win+D 双向切回"
+          name: "ImmersiveDeck ${{ inputs.tag || github.ref_name }} · 万年历生日管家、无畏契约零侵入切窗 & 零 DLL 单文件"
           generate_release_notes: true
           make_latest: true
           body: |
             ## 🚀 下载方式（任选其一，零命令行、零缺 DLL）
 
             1. **🟢 单文件极简版：`ImmersiveDeck.exe`**（推荐！仅 1 个文件）
-               - **彻底消除 `WebView2Loader.dll` 与 `VCRUNTIME140.dll` 缺失报错**（MSVC 静态编译 `WebView2LoaderStatic.lib` + `+crt-static`，并内嵌 `deck-alttab.exe` 微桥接）。
-               - 下载后放到任意位置**直接双击即可运行**，开箱即用空间桌面、无痕浏览器、`Alt+Tab` / `Win+Tab` / `Win+D` 双向切换、截图、剪贴板、系统监控与显示器调光，**无需 PowerToys、无需敲任何命令**！
-               - 开机自启只需在主舱按 `Tab` 打开设置一键开启即可。
+               - **零外部 DLL 依赖**（MSVC 静态编译 `WebView2LoaderStatic.lib` + `+crt-static`，并内嵌 `deck-alttab.exe` 微桥接）。
+               - 下载后放到任意位置**直接双击即可运行**，无需 PowerToys、无需敲任何命令！
             2. **📦 完整便携包：`ImmersiveDeck-${{ inputs.tag || github.ref_name }}-Windows-x64.zip`**
-               - 包含同款零 DLL 主程序，额外附带 **`一键安装语音环境(可选).bat`**（如需「赛博斯」离线语音唤醒与居中动态歌词）及 **`一键恢复原生Windows.bat`**（1 秒无损退回原生 Windows）。
+               - 包含同款零 DLL 主程序，附带 **`一键安装语音环境(可选).bat`**、**`一键恢复原生Windows.bat`** 与管理员游戏同级提权脚本 **`scripts/elevate_imdeck.ps1`**。
 
             ### ✨ 本版核心更新
-            - **零 DLL 单文件直启**：彻底解决部分用户未解压或单拎主程序报「缺少 `WebView2Loader.dll`」问题；精简版 Win10 若缺系统 WebView2 Runtime 将弹窗友好引导。
-            - **`Win+D` 双向完美切换**：第 1 下快照并隐藏全部打开的窗口切回空间桌面，第 2 下自动卸除主舱置顶并整组恢复刚才的应用（完整兼容本地实体键盘与 ToDesk/RDP 远程桌面，且微桥接自动吞键避免与资源管理器 ShowDesktop 冲突）。
-            - **右侧 3D 悬浮卡片随时可点**：重构为 `pointerdown` + `pointerup` + `click` 三重防丢点击并升级跨线程强前台拉起，点击后稳保置顶，零窗时自动展示常驻卡片。
+            - **📅 VisionOS 万年历与身份证公历/农历生日管家**：内置 1900–2100 纯 Rust 农历/节气/干支引擎；粘贴 18 位身份证号秒提生日并立即丢弃原号不落盘，自动换算今年公历/农历双标注日期，`Win` 搜索「生日/过生/人名」秒出倒计时并自动同步右上角待办提醒。
+            - **🤖 赛博斯自然语言直达反重力与日历工具**：支持「调起反重力 / 交给反重力……」0ms 直连执行与语音/文字查改日历生日。
+            - **🎮 电竞游戏零侵入切窗与 `0x3000` 同级提权方案**：彻底禁用对游戏进程（无畏契约 / LoL / Unreal 等）的 `AttachThreadInput`、`SW_MINIMIZE/SC_MINIMIZE`、`TOPMOST` 双切和 `PrintWindow` 截屏；游戏前台静默每 4 秒取色与悬浮层置顶；附 `scripts/elevate_imdeck.ps1` 一键开启管理员同级免 UAC 开机自启。
+            - **🎬 250MB / 50Mbps 高码率动态壁纸竞态根治**：移除 700ms 误打断重载与 `desktop_fast_switch` 重复重入，后台轻量 `metadata` 预读零重建续播 + 视频流 `16 MiB` 分片限窗。
+            - **🚀 强保障开机必自启**：退出当前会话不再禁用自启任务，守护进程跨重启自动清旗标确保每次开机必自启。
           files: |
             dist/ImmersiveDeck.exe
             dist/ImmersiveDeck-*-Windows-x64.zip

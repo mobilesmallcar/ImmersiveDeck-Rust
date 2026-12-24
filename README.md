@@ -151,7 +151,7 @@ ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐
 ### 阶段一：🟢 零安装 · 单文件双击即用（零 DLL 报错、零命令行、无需 PowerToys）
 只要是 **Windows 10 / 11 (x64)**（Win11 系统自带 Edge WebView2），前往 **[GitHub Releases](https://github.com/mobilesmallcar/ImmersiveDeck-Rust/releases/latest)**：
 - **极简单文件**：直接下载 **`ImmersiveDeck.exe`**（已静态打包 `WebView2LoaderStatic`、`CRT` 及 `deck-alttab` 切窗微桥接，**零外部 DLL 依赖**），放任意目录**双击即可运行**，开机自启在设置中心（`Tab`）一键开启即可，**无需执行任何命令行、无需安装 PowerToys 或 Python**！
-- **完整便携包**：如需可选的离线语音与 1 秒应急恢复脚本，可下载 **`ImmersiveDeck-v1.1.1-Windows-x64.zip`** 解压后运行。
+- **完整便携包**：如需可选的离线语音与 1 秒应急恢复脚本，可下载 **`ImmersiveDeck-v1.1.2-Windows-x64.zip`** 解压后运行。
 
 双击打开后，以下核心能力 **100% 立即可用**：
 - ✅ **4K 60FPS 动态视频 / 图片壁纸引擎 + Steam `Wallpaper Engine` 本地创意工坊壁纸库自动扫描直读** + `Alt+L` 动态壁纸锁屏
