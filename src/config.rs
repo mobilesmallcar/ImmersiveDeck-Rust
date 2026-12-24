@@ -861,6 +861,43 @@ pub fn default_peripheral_drivers() -> Vec<PeripheralDriver> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CalendarEvent {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_calendar_event_kind")]
+    pub kind: String, // "birthday" | "anniversary" | "event"
+    #[serde(default = "default_calendar_input_type")]
+    pub input_calendar: String, // "solar" | "lunar"
+    #[serde(default = "default_calendar_celebrate_mode")]
+    pub celebrate_mode: String, // "lunar" | "solar" | "both"
+    pub orig_year: i32,
+    pub orig_month: u8,
+    pub orig_day: u8,
+    #[serde(default)]
+    pub orig_is_leap: bool,
+    #[serde(default = "default_calendar_remind_days")]
+    pub remind_days: u8,
+    #[serde(default)]
+    pub note: String,
+}
+
+fn default_calendar_event_kind() -> String {
+    "birthday".to_string()
+}
+
+fn default_calendar_input_type() -> String {
+    "solar".to_string()
+}
+
+fn default_calendar_celebrate_mode() -> String {
+    "lunar".to_string()
+}
+
+fn default_calendar_remind_days() -> u8 {
+    3
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppConfig {
     pub settings: AppSettings,
     pub categories: Vec<Category>,
@@ -879,6 +916,8 @@ pub struct AppConfig {
     pub display_styles: Vec<DisplayStylePreset>,
     #[serde(default = "default_peripheral_drivers")]
     pub peripheral_drivers: Vec<PeripheralDriver>,
+    #[serde(default)]
+    pub calendar_events: Vec<CalendarEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1159,6 +1198,7 @@ pub fn default_config() -> AppConfig {
         script_tools: default_script_tools(),
         display_styles: default_display_styles(),
         peripheral_drivers: default_peripheral_drivers(),
+        calendar_events: Vec::new(),
     }
 }
 

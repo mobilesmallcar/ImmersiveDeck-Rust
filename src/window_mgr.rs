@@ -1830,7 +1830,7 @@ pub fn minimize_disallowed_windows(active_mode: &str, profiles: &[ModeProfile]) 
             .and_then(|p| Path::new(p).file_stem().and_then(|s| s.to_str()))
             .unwrap_or("")
             .to_string();
-        if proc_name.is_empty() || is_ignored_shell_helper_stem(&proc_name) {
+        if proc_name.is_empty() || is_ignored_shell_helper_stem(&proc_name) || is_game_window_exempt_from_invasive_win32(&proc_name, "") {
             return BOOL(1);
         }
         if !is_allowed_in_mode(ctx.active_mode, ctx.profiles, &proc_name, false) {
@@ -2598,37 +2598,82 @@ fn force_foreground(hwnd: HWND) {
     unsafe {
         let _ = AllowSetForegroundWindow(u32::MAX);
         let fg = GetForegroundWindow();
+        let mut fg_pid = 0u32;
         let fg_tid = if !fg.0.is_null() {
-            GetWindowThreadProcessId(fg, None)
+            GetWindowThreadProcessId(fg, Some(&mut fg_pid))
         } else {
             0
         };
+        let mut target_pid = 0u32;
         let target_tid = if !hwnd.0.is_null() {
-            GetWindowThreadProcessId(hwnd, None)
+            GetWindowThreadProcessId(hwnd, Some(&mut target_pid))
         } else {
             0
         };
+        if target_pid != 0 {
+            let _ = AllowSetForegroundWindow(target_pid);
+        }
+        let fg_is_game = !fg.0.is_null() && is_hwnd_actual_game(fg);
+        let target_is_game = !hwnd.0.is_null() && is_hwnd_actual_game(hwnd);
         let my_tid = GetCurrentThreadId();
-        let attach_fg = fg_tid != 0 && fg_tid != my_tid;
-        let attach_target = target_tid != 0 && target_tid != my_tid && target_tid != fg_tid;
+        // CRITICAL: NEVER call AttachThreadInput on an active game thread (VALORANT / Unreal / Vanguard)!
+        // Attaching input queues across a RawInput/DXGI game process can freeze or break mouse/keyboard input.
+        let attach_fg = fg_tid != 0 && fg_tid != my_tid && !fg_is_game;
+        let attach_target = target_tid != 0 && target_tid != my_tid && target_tid != fg_tid && !target_is_game;
         if attach_fg {
             let _ = AttachThreadInput(fg_tid, my_tid, true);
         }
         if attach_target {
             let _ = AttachThreadInput(target_tid, my_tid, true);
         }
-        let _ = BringWindowToTop(hwnd);
-        let _ = SetWindowPos(
-            hwnd,
-            HWND_TOP,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-        );
-        let _ = SetForegroundWindow(hwnd);
-        SwitchToThisWindow(hwnd, true);
+        if target_is_game {
+            // Non-invasive activation for borderless/fullscreen D3D/DXGI games (e.g. VALORANT):
+            // NEVER AttachThreadInput onto the game thread, NEVER toggle HWND_TOPMOST (breaks Direct Flip),
+            // but DO raise `hwnd` in the normal Z-order band (`HWND_TOP`) so foreground normal apps
+            // (like Antigravity / Edge / WeChat) cannot cover the game when switching via Alt+Tab!
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            let _ = SetForegroundWindow(hwnd);
+            if GetForegroundWindow() != hwnd {
+                // Place the previous non-game foreground window cleanly behind the game without activating it
+                if !fg.0.is_null() && fg != hwnd && !fg_is_game {
+                    let _ = SetWindowPos(
+                        fg,
+                        hwnd,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+                SwitchToThisWindow(hwnd, true);
+                let _ = SetForegroundWindow(hwnd);
+            }
+        } else {
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            let _ = SetForegroundWindow(hwnd);
+            if GetForegroundWindow() != hwnd || !fg_is_game {
+                SwitchToThisWindow(hwnd, true);
+            }
+        }
         if attach_target {
             let _ = AttachThreadInput(target_tid, my_tid, false);
         }
@@ -3221,6 +3266,40 @@ pub fn is_actual_game_process_stem(stem: &str) -> bool {
     s.ends_with("-win64-shipping") || s.ends_with("-win64-test")
 }
 
+/// Pure policy helper: active game windows (VALORANT / LoL / Unreal / etc.) must NEVER receive
+/// invasive Win32 operations (`AttachThreadInput`, `SW_MINIMIZE` / `WM_SYSCOMMAND(SC_MINIMIZE)`,
+/// or `HWND_TOPMOST -> HWND_NOTOPMOST` swapchain thrashing), which can freeze DXGI/RawInput loops.
+pub fn is_game_window_exempt_from_invasive_win32(proc_stem: &str, class_name: &str) -> bool {
+    if is_actual_game_process_stem(proc_stem) {
+        return true;
+    }
+    let c = class_name.trim().to_ascii_lowercase();
+    c == "valorantunrealwindow" || c == "unrealwindow" || c == "riotwindowclass"
+}
+
+fn is_hwnd_actual_game(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let stem = if pid != 0 {
+            query_process_exe_stem(pid).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let mut cbuf = [0u16; 64];
+        let cn = GetClassNameW(hwnd, &mut cbuf);
+        let cls = if cn > 0 {
+            String::from_utf16_lossy(&cbuf[..cn as usize])
+        } else {
+            String::new()
+        };
+        is_game_window_exempt_from_invasive_win32(&stem, &cls)
+    }
+}
+
 /// Finds a visible, un-minimized actual game window (VALORANT, LoL, DeltaForce, Unreal Shipping games, etc.)
 /// so `Alt+2` can immediately transfer focus straight back into the active match.
 pub fn find_running_game_window_hwnd() -> Option<isize> {
@@ -3541,7 +3620,7 @@ pub fn restore_window_no_activate(hwnd_val: isize) {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindowAsync(hwnd, SW_RESTORE);
             }
-        } else {
+        } else if !is_hwnd_actual_game(hwnd) {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
     }
@@ -3584,8 +3663,12 @@ pub fn minimize_other_normal_windows(exclude_hwnd: Option<isize>) {
         let mut is_custom_popup = (GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP.0) != 0;
         let mut cbuf = [0u16; 48];
         let cn = GetClassNameW(hwnd, &mut cbuf);
-        if cn > 0 {
-            let cls = String::from_utf16_lossy(&cbuf[..cn as usize]);
+        let cls = if cn > 0 {
+            String::from_utf16_lossy(&cbuf[..cn as usize])
+        } else {
+            String::new()
+        };
+        if !cls.is_empty() {
             if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
                 return BOOL(1);
             }
@@ -3593,10 +3676,15 @@ pub fn minimize_other_normal_windows(exclude_hwnd: Option<isize>) {
                 is_custom_popup = true;
             }
         }
-        if let Some(stem) = query_process_exe_stem(pid) {
-            if is_ignored_shell_helper_stem(&stem) {
-                return BOOL(1);
-            }
+        let stem = query_process_exe_stem(pid).unwrap_or_default();
+        if !stem.is_empty() && is_ignored_shell_helper_stem(&stem) {
+            return BOOL(1);
+        }
+        // CRITICAL: Never send SW_MINIMIZE / WM_SYSCOMMAND(SC_MINIMIZE) to active borderless games
+        // (e.g. VALORANTUnrealWindow which has WS_POPUP set!). ImmersiveDeck already covers 100% of
+        // the screen cleanly above it, keeping the game's DXGI swapchain & input loop 100% healthy.
+        if is_game_window_exempt_from_invasive_win32(&stem, &cls) {
+            return BOOL(1);
         }
         let _ = ShowWindowAsync(hwnd, SW_MINIMIZE);
         if is_custom_popup {
@@ -3663,8 +3751,9 @@ pub fn toggle_or_focus_external_window_with_backdrop(
         let other_open_exists = all_running
             .iter()
             .any(|w| w.hwnd != target_val && !w.is_minimized);
-        // If user clicked the pill of the ALREADY-open solo window (and Main Deck is pinned beneath it), toggle it closed (minimize)!
-        if !target_iconic && !other_open_exists && is_pinned_to_bottom() {
+        // If user clicked the pill of the ALREADY-open solo window (and Main Deck is pinned beneath it), toggle it closed (minimize) —
+        // EXCEPT active games (VALORANT/LoL) which must never be force-minimized!
+        if !target_iconic && !other_open_exists && is_pinned_to_bottom() && !is_hwnd_actual_game(target) {
             let _ = ShowWindowAsync(target, SW_MINIMIZE);
             return WindowFocusOutcome::Minimized;
         }
@@ -3686,47 +3775,64 @@ unsafe fn focus_external_window_core(
         if target_pid != 0 {
             let _ = AllowSetForegroundWindow(target_pid);
         }
-        // Strip WS_EX_TOPMOST & pin ImmersiveDeck to normal HWND_BOTTOM FIRST (still visible as continuous
-        // backdrop with zero old-desktop flash, while guaranteeing it NEVER stays TOPMOST over the target app!)
-        set_pinned_to_bottom(imdeck_hwnd, true);
-
-        // Bring target window on screen & focus cleanly above ImmersiveDeck backdrop!
-        if target_iconic {
-            let _ = ShowWindow(target, SW_RESTORE);
-            if IsIconic(target).as_bool() {
+        let target_is_game = is_hwnd_actual_game(target);
+        // Strip WS_EX_TOPMOST (with SWP_NOACTIVATE) first so ImmersiveDeck KEEPS its foreground lock
+        // while transferring activation directly to elevated 0x3000 games like VALORANT!
+        // Dropping ImmersiveDeck to HWND_BOTTOM BEFORE activating `target` lets Windows auto-activate a
+        // random background 0x2000 window in between, causing UIPI to reject SetForegroundWindow(VALORANT).
+        if target_is_game {
+            set_dynamic_topmost(imdeck_hwnd, false);
+            if target_iconic {
+                SwitchToThisWindow(target, true);
                 let _ = ShowWindowAsync(target, SW_RESTORE);
             }
-            SwitchToThisWindow(target, true);
+            force_foreground(target);
+            set_pinned_to_bottom(imdeck_hwnd, true);
+            send_to_desktop_bottom(imdeck_hwnd);
+            if GetForegroundWindow() != target {
+                SwitchToThisWindow(target, true);
+                let _ = SetForegroundWindow(target);
+            }
         } else {
-            let _ = ShowWindow(target, SW_SHOW);
+            set_pinned_to_bottom(imdeck_hwnd, true);
+            // Bring target window on screen & focus cleanly above ImmersiveDeck backdrop!
+            if target_iconic {
+                let _ = ShowWindow(target, SW_RESTORE);
+                if IsIconic(target).as_bool() {
+                    let _ = ShowWindowAsync(target, SW_RESTORE);
+                }
+                SwitchToThisWindow(target, true);
+            } else {
+                let _ = ShowWindow(target, SW_SHOW);
+            }
+            let _ = SetWindowPos(
+                target,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            let _ = SetWindowPos(
+                target,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            force_foreground(target);
+            send_to_desktop_bottom(imdeck_hwnd);
         }
-        let _ = SetWindowPos(
-            target,
-            HWND_TOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-        );
-        let _ = SetWindowPos(
-            target,
-            HWND_NOTOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-        );
-        force_foreground(target);
-        send_to_desktop_bottom(imdeck_hwnd);
 
         // Minimize other un-minimized windows AFTER target is already covering the screen (async so busy external apps never stall UI!)
         if minimize_others {
             for w in all_running {
                 if w.hwnd != target_val && !w.is_minimized {
                     let other = HWND(w.hwnd as *mut _);
-                    if !other.0.is_null() {
+                    if !other.0.is_null() && !is_hwnd_actual_game(other) {
                         let _ = ShowWindowAsync(other, SW_MINIMIZE);
                     }
                 }
@@ -6494,5 +6600,15 @@ mod tests {
             !should_force_bottom_zorder(true, HWND_NOTOPMOST.0 as isize),
             "HWND_NOTOPMOST must NEVER be rewritten to HWND_BOTTOM, or WS_EX_TOPMOST stays stuck above restored apps!"
         );
+    }
+
+    #[test]
+    fn game_windows_are_exempt_from_invasive_win32_attach_and_minimize() {
+        assert!(is_game_window_exempt_from_invasive_win32("VALORANT-Win64-Shipping", "VALORANTUnrealWindow"));
+        assert!(is_game_window_exempt_from_invasive_win32("", "VALORANTUnrealWindow"));
+        assert!(is_game_window_exempt_from_invasive_win32("League of Legends", "RiotWindowClass"));
+        assert!(is_game_window_exempt_from_invasive_win32("DeltaForceClient-Win64-Shipping", "UnrealWindow"));
+        assert!(!is_game_window_exempt_from_invasive_win32("msedge", "Chrome_WidgetWin_1"));
+        assert!(!is_game_window_exempt_from_invasive_win32("WeChat", "WeChatMainWndForPC"));
     }
 }

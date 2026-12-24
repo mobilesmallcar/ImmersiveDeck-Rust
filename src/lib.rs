@@ -10,6 +10,7 @@ pub mod file_hub;
 pub mod gemini_studio;
 pub mod lan_share;
 pub mod launcher;
+pub mod lunar_cal;
 pub mod media_server;
 pub mod metadata;
 pub mod net_ports;

@@ -676,11 +676,16 @@ function syncWallpaperHomeMode() {
     const isVid = (eff.kind || '') === 'video' || /\.(mp4|webm|mov)$/i.test(eff.path);
     if (isVid) {
       const bgVid = document.getElementById('bgMediaVideo');
+      const hasFrame = Boolean(bgVid) && bgVid.readyState >= 2 && (bgVid.videoWidth > 0 || bgVid.currentTime > 0);
+      const isActivelyLoading = Boolean(bgVid)
+        && !bgVid.error
+        && !hasFrame
+        && bgVid.networkState === 2;
       const needsHeal = !bgVid
-        || !bgVid.classList.contains('visible')
-        || bgVid.preload !== 'auto'
         || Boolean(bgVid.error)
-        || (bgVid.paused && !state.wpVideoHardPaused && !state.deckPaused);
+        || bgVid.preload !== 'auto'
+        || (!bgVid.classList.contains('visible') && !isActivelyLoading)
+        || (hasFrame && bgVid.paused && !state.wpVideoHardPaused && !state.deckPaused);
       if (needsHeal) {
         applyGlobalWallpaperBackdrop(eff.path, eff.kind, eff.previewPath);
       }
@@ -2585,6 +2590,7 @@ const FLOATING_COCKPIT_MODAL_IDS = [
   'notifModal',
   'snapHudModal',
   'lanShareModal',
+  'calendarModal',
   'orgStudioModal',
 ];
 
@@ -2612,6 +2618,7 @@ function closeAllFloatingModals(exceptId = '') {
   if (exceptId !== 'notifModal') closeNotifDrawer();
   if (exceptId !== 'snapHudModal') closeSnapHud();
   if (exceptId !== 'lanShareModal') closeLanShareModal();
+  if (exceptId !== 'calendarModal') closeCalendarModal();
   if (exceptId !== 'orgStudioModal') closeOrgStudioModal();
 }
 
@@ -2723,6 +2730,7 @@ function executeQuickSearchRow(r) {
     else if (r.cmd === 'open_notif') openNotifDrawer();
     else if (r.cmd === 'open_snap_hud') post('snap_open_hud');
     else if (r.cmd === 'open_lan_share') openLanShareModal();
+    else if (r.cmd === 'open_calendar') openCalendarModal(r.year, r.month, r.focusIso);
     else if (r.cmd === 'open_org_studio') openOrgStudioModal(false, 'org');
     else if (r.cmd === 'open_creator_studio') openOrgStudioModal(false, 'creator');
     else if (r.cmd === 'open_ai_studio') selectCategory('ai');
@@ -2730,6 +2738,8 @@ function executeQuickSearchRow(r) {
     else if (r.cmd === 'open_settings') toggleSettingsDrawer(true);
     else if (r.cmd === 'quit_and_restore_windows') openPowerPopover('quit_and_restore_windows');
     else if (r.cmd === 'quit_deck') post('open_system_action', { action: 'quit_deck' });
+  } else if (r.kind === 'calendar_event') {
+    openCalendarModal(r.year, r.month, r.focusIso);
   } else if (r.kind === 'history') post('open_web', { item_id: r.item_id || 'builtin-browser', url: r.url });
   else if (r.kind === 'browse') post('open_web', { item_id: r.item_id || 'builtin-browser', url: r.url });
   else if (r.kind === 'ai') {
@@ -2989,6 +2999,7 @@ function renderQuickSearch() {
     { cmd: 'open_control_center', ico: '🎛️', kw: '控制中心 蓝牙 wifi 无线 电源 性能 麦克风 静音 bluetooth power mic', title: '快捷控制中心', sub: 'Wi-Fi · 蓝牙电量 · 电源模式 · 麦克风静音' },
     { cmd: 'open_notif', ico: '🔔', kw: '通知 通知中心 免打扰 消息 notification dnd win+n', title: '系统通知中心 & 免打扰', sub: '查看历史通知 · 游戏桌面自动静默' },
     { cmd: 'open_snap_hud', ico: '⊞', kw: '分屏 吸附 窗口布局 画中画 snap layout alt+w', title: '窗口分屏吸附 (Alt+W)', sub: '14 种 4K 分屏、三列、居中专注与画中画' },
+    { cmd: 'open_calendar', ico: '📅', kw: '日历 万年历 农历 国历 公历 生日 过生 过生日 纪念日 节气 节日 身份证 calendar lunar birthday', title: '万年历与生日管家', sub: '身份证公历/农历自动换算今年日期 · 生日倒计时与提前提醒' },
     { cmd: 'open_lan_share', ico: '📱', kw: '手机 快传 局域网 扫码 互传 传文件 lan share qr', title: '手机局域网快传', sub: '扫码零压缩传图/文件 · 文字直达剪贴板' },
     { cmd: 'open_sysmon', ico: '🎚️', kw: '系统监控 混音器 音量 任务管理器 进程 后台 托盘 性能 cpu gpu 内存 sysmon mixer taskmgr win+g alt+g', title: '系统监控与音量混音台 (Alt+G)', sub: '硬件曲线 · 分应用混音 · 智能进程树 · 后台托盘' },
     { cmd: 'open_startup', ico: '🚀', kw: '开机自启 开机启动 启动项 自启动 startup boot todesk', title: '开机自启管理 (Alt+G)', sub: '同步 Windows 启动项与后台守护服务 · 一键开关' },
@@ -3337,6 +3348,47 @@ function renderQuickSearch() {
 
   // MODE C: Global Live Search (when user types on 'overview')
   const listHtml = [];
+
+  // 0. Birthday & Calendar Upcoming Search ("生日", "过生", "纪念日", "日历", or person's name!)
+  const calUpcoming = Array.isArray(state.calendarUpcoming) ? state.calendarUpcoming : [];
+  const isBirthdayQuery = /^(生日|过生|过生日|寿|纪念日|农历|日历|万年历|birthday|bday|cal)/i.test(q)
+    || q.includes('生日') || q.includes('过生') || q.includes('纪念日') || q.includes('日历');
+  if (calUpcoming.length > 0) {
+    const matchedCal = calUpcoming.filter(o => {
+      if (isBirthdayQuery) return true;
+      const hay = `${o.name || ''} ${o.note || ''} ${o.solar_md || ''} ${o.lunar_md || ''} ${o.zodiac || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+    matchedCal.slice(0, 8).forEach(o => {
+      const idx = pushRow({
+        kind: 'calendar_event',
+        year: o.solar_date?.year,
+        month: o.solar_date?.month,
+        focusIso: o.solar_iso,
+        title: o.name,
+      });
+      const calLabel = o.occ_calendar === 'lunar' ? '农历' : '公历';
+      const kindLabel = o.kind === 'anniversary' ? '纪念日' : o.kind === 'event' ? '日程' : '生日';
+      const ageTxt = o.kind === 'birthday' && o.age_turning > 0 ? ` · ${o.age_turning}周岁` : '';
+      const badgeTxt = o.days_until === 0 ? '🎉 今天！' : o.days_until === 1 ? '明天过生' : `还有 ${o.days_until} 天`;
+      const badgeStyle = o.days_until <= 3
+        ? 'color:#ffe4e6;border-color:rgba(251,113,133,0.6);background:rgba(251,113,133,0.22);'
+        : 'color:#bae6fd;border-color:rgba(56,189,248,0.4);';
+      listHtml.push(`
+        <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+          <div class="sr-lead"><span class="sr-glyph">${o.kind === 'anniversary' ? '💍' : '🎂'}</span><div class="sr-meta"><div class="sr-title">${escapeHtml(o.name)} · ${calLabel}${kindLabel}${ageTxt}</div><div class="sr-sub">今年公历 ${escapeHtml(o.solar_iso)} · 农历 ${escapeHtml(o.lunar_md)} · 出生 ${escapeHtml(o.birth_solar_str)}</div></div></div>
+          <span class="deck-mode-tag" style="${badgeStyle}">${badgeTxt}</span>
+        </div>`);
+    });
+  } else if (isBirthdayQuery) {
+    const idx = pushRow({ kind: 'deck_cmd', cmd: 'open_calendar', title: '万年历与生日管家' });
+    listHtml.push(`
+      <div class="search-row ${idx === searchSelectedIdx ? 'active' : ''}" data-sidx="${idx}">
+        <div class="sr-lead"><span class="sr-glyph">🎂</span><div class="sr-meta"><div class="sr-title">添加第一个生日 / 纪念日</div><div class="sr-sub">支持填身份证日期并自动换算今年公历与农历</div></div></div>
+        <span class="deck-mode-tag">打开日历</span>
+      </div>`);
+  }
+
   const prioritizedSys = new Set();
   const isTerminalQuery = /^(cmd|ps|powershell|admin|终端|命令行|管理员|提示符)/i.test(q) || q.includes('管理员') || q.includes('cmd') || q.includes('powershell');
   if (isTerminalQuery) {
@@ -5092,6 +5144,8 @@ window.addEventListener('mouseup', (e) => {
       closeSnapHud();
     } else if (document.getElementById('lanShareModal')?.classList.contains('open')) {
       closeLanShareModal();
+    } else if (document.getElementById('calendarModal')?.classList.contains('open')) {
+      closeCalendarModal();
     } else if (document.getElementById('orgStudioModal')?.classList.contains('open')) {
       closeOrgStudioModal();
     } else if (document.getElementById('copilotModal').classList.contains('open')) {
@@ -7185,7 +7239,7 @@ window.__deckPause = (paused, pauseVideo = false) => {
   }
 };
 
-function dismissAllDeckPanels() {
+function dismissAllDeckPanels(skipWallpaperSync = false) {
   closeDeckPrompt(null);
   closeOverview(false);
   closeSearchModal(true);
@@ -7197,6 +7251,7 @@ function dismissAllDeckPanels() {
   closeNotifDrawer();
   closeSnapHud();
   closeLanShareModal();
+  closeCalendarModal();
   closeOrgStudioModal(true);
   document.getElementById('importModal')?.classList.remove('open');
   if (document.getElementById('copilotModal')?.classList.contains('open')) {
@@ -7214,7 +7269,9 @@ function dismissAllDeckPanels() {
   stopTtsSpeaking();
   try { document.activeElement?.blur?.(); } catch (_) {}
   state.forceDeckCardsView = false;
-  syncWallpaperHomeMode();
+  if (!skipWallpaperSync) {
+    syncWallpaperHomeMode();
+  }
 }
 
 window.__onRustEvent = (msg) => {
@@ -7224,6 +7281,9 @@ window.__onRustEvent = (msg) => {
     const prevDeskId = state.config?.settings?.active_desktop_id || '';
     const prevModeId = state.config?.settings?.active_mode || '';
     state.config = msg.config;
+    if (Array.isArray(msg.calendar_upcoming)) {
+      state.calendarUpcoming = msg.calendar_upcoming;
+    }
     const nextDeskId = state.config?.settings?.active_desktop_id || '';
     const nextModeId = state.config?.settings?.active_mode || '';
     if (nextDeskId && nextDeskId !== prevDeskId) {
@@ -7322,7 +7382,7 @@ window.__onRustEvent = (msg) => {
       state.editingModeId = nextModeId;
       if (msg.show_wallpaper_home) state.forceDeckCardsView = false;
       if (msg.dismiss_panels) {
-        dismissAllDeckPanels();
+        dismissAllDeckPanels(true);
       }
       renderModeStrips();
       if (prevModeId !== nextModeId) {
@@ -7368,6 +7428,7 @@ window.__onRustEvent = (msg) => {
       ['notifModal', () => document.getElementById('notifModal')?.classList.contains('open')],
       ['snapHudModal', () => document.getElementById('snapHudModal')?.classList.contains('open')],
       ['lanShareModal', () => document.getElementById('lanShareModal')?.classList.contains('open')],
+      ['calendarModal', () => document.getElementById('calendarModal')?.classList.contains('open')],
       ['orgStudioModal', () => document.getElementById('orgStudioModal')?.classList.contains('open')],
       ['overviewModal', () => document.getElementById('overviewModal')?.classList.contains('open')],
       ['hidConflictDialog', () => Boolean(document.getElementById('hidConflictDialog'))],
@@ -7382,6 +7443,12 @@ window.__onRustEvent = (msg) => {
       dismissAllDeckPanels();
     }
     post('win_d_probe_result', { had_panels: hadPanels, open_panel: openPanel });
+  } else if (msg.type === 'open_calendar_modal') {
+    openCalendarModal(msg.year, msg.month, msg.focus_iso);
+  } else if (msg.type === 'calendar_month_result') {
+    handleCalendarMonthResult(msg.view);
+  } else if (msg.type === 'calendar_preview_result') {
+    handleCalendarPreviewResult(msg);
   } else if (msg.type === 'sysmon_graceful_blocked') {
     const exp = Date.now() + 5500;
     if (msg.group_id) {
@@ -9279,6 +9346,8 @@ function acquireWarmWpVideoSlot(url, muted) {
   // Deactivate & pause every other slot while transferring id="bgMediaVideo" to the active slot!
   for (const v of pool) {
     if (v !== target) {
+      clearTimeout(v._wpStallWatchdog);
+      clearTimeout(v._wpErrRetryTimer);
       v.classList.remove('visible');
       v.pause();
       if (v.id === 'bgMediaVideo') v.removeAttribute('id');
@@ -9286,18 +9355,26 @@ function acquireWarmWpVideoSlot(url, muted) {
   }
   target.id = 'bgMediaVideo';
   target.muted = muted;
-  // ALWAYS upgrade activated slot from standby 'metadata' to 'auto' so high-bitrate MP4s
-  // (e.g. 240MB / 50Mbps Workshop wallpapers whose mdat starts past 64KB) buffer & decode frames!
+  // Upgrade activated slot from standby 'metadata' to 'auto' so high-bitrate MP4s
+  // (e.g. 250MB / 50Mbps Workshop wallpapers) stream & decode frames cleanly.
   target.preload = 'auto';
 
+  const hasDecodedFrame = target.readyState >= 2 && (target.videoWidth > 0 || target.currentTime > 0);
+  // Only tear down & call load() when src changed, errored, or has zero metadata (readyState === 0).
+  // If standby already parsed metadata (readyState === 1), upgrading preload='auto' + play() reuses
+  // the existing pipeline without resetting readyState back to 0 (eliminates 1-3s cold-switch stall!).
   const needsReload = target.dataset.wpUrl !== url
     || !target.getAttribute('src')
     || Boolean(target.error)
     || target.networkState === 3
-    || (target.readyState < 2 && target.networkState !== 2);
+    || (target.readyState === 0 && target.networkState !== 2);
 
   if (needsReload) {
+    clearTimeout(target._wpStallWatchdog);
+    clearTimeout(target._wpErrRetryTimer);
     target.dataset.wpUrl = url;
+    target.dataset.wpErrRetries = '0';
+    target._lastHealLoadAt = performance.now();
     state.wpSwitchYieldUntil = performance.now() + 260;
     target.preload = 'auto';
     target.src = url;
@@ -9307,6 +9384,10 @@ function acquireWarmWpVideoSlot(url, muted) {
   }
   const revealWhenReady = () => {
     if (target.id !== 'bgMediaVideo') return;
+    if (target.readyState < 2 || (target.videoWidth === 0 && target.currentTime === 0)) return;
+    clearTimeout(target._wpStallWatchdog);
+    clearTimeout(target._wpErrRetryTimer);
+    target.dataset.wpErrRetries = '0';
     target.classList.add('visible');
     document.getElementById('bgMediaImg')?.classList.remove('visible');
     if (!state.deckPaused && !state.wpVideoHardPaused) {
@@ -9318,9 +9399,29 @@ function acquireWarmWpVideoSlot(url, muted) {
   target.oncanplay = revealWhenReady;
   target.onplaying = () => {
     if (target.id === 'bgMediaVideo') {
+      clearTimeout(target._wpStallWatchdog);
+      clearTimeout(target._wpErrRetryTimer);
+      target.dataset.wpErrRetries = '0';
       target.classList.add('visible');
       document.getElementById('bgMediaImg')?.classList.remove('visible');
     }
+  };
+  target.onerror = () => {
+    if (target.id !== 'bgMediaVideo' || state.deckPaused || state.wpVideoHardPaused) return;
+    const retries = Number(target.dataset.wpErrRetries || 0);
+    if (retries >= 2) return;
+    target.dataset.wpErrRetries = String(retries + 1);
+    clearTimeout(target._wpErrRetryTimer);
+    target._wpErrRetryTimer = setTimeout(() => {
+      if (target.id === 'bgMediaVideo' && !state.deckPaused && !state.wpVideoHardPaused) {
+        try {
+          target._lastHealLoadAt = performance.now();
+          target.preload = 'auto';
+          target.load();
+          target.play().catch(() => {});
+        } catch (_) {}
+      }
+    }, 900);
   };
   return target;
 }
@@ -9346,8 +9447,9 @@ function schedulePrewarmDesktopVideos() {
         standby.muted = true;
         standby.loop = true;
         standby.playsInline = true;
-        // Preload first GOP frames from local 127.0.0.1 while paused so Alt+1/2/3 switches crossfade in 1 frame (readyState >= 2)!
-        standby.preload = 'auto';
+        // Keep inactive desktops on lightweight 'metadata' preload so 3 simultaneous 2K/4K streams
+        // never starve disk I/O or trigger Chromium hardware-decoder eviction; active slot upgrades to 'auto'.
+        standby.preload = 'metadata';
         standby.dataset.wpUrl = url;
         standby.dataset.lru = String(++wpVideoPoolLruTick);
         standby.src = url;
@@ -9371,7 +9473,8 @@ function applyGlobalWallpaperBackdrop(absPath, kind, previewFallbackPath = '') {
     const url = mediaUrl(absPath);
     if (!state.deckPaused) state.wpVideoHardPaused = false;
     const bgVid = acquireWarmWpVideoSlot(url, muted);
-    if (bgVid.readyState >= 2) {
+    const hasDecodedFrame = bgVid.readyState >= 2 && (bgVid.videoWidth > 0 || bgVid.currentTime > 0);
+    if (hasDecodedFrame) {
       bgVid.classList.add('visible');
       bgImg.classList.remove('visible');
     } else {
@@ -9396,17 +9499,21 @@ function applyGlobalWallpaperBackdrop(absPath, kind, previewFallbackPath = '') {
           }, { once: true });
         }
       });
-      if (bgVid.readyState < 2) {
+      if (!hasDecodedFrame) {
         clearTimeout(bgVid._wpStallWatchdog);
         bgVid._wpStallWatchdog = setTimeout(() => {
-          if (bgVid.id === 'bgMediaVideo' && !state.wpVideoHardPaused && !state.deckPaused && bgVid.readyState < 2) {
+          const stillActive = bgVid.id === 'bgMediaVideo' && !state.wpVideoHardPaused && !state.deckPaused;
+          const stillUnready = bgVid.readyState < 2 || (bgVid.videoWidth === 0 && bgVid.currentTime === 0);
+          // NEVER abort an in-flight download (networkState === 2 without error); only recover genuinely stalled/errored slots!
+          if (stillActive && stillUnready && (bgVid.networkState !== 2 || Boolean(bgVid.error))) {
             try {
+              bgVid._lastHealLoadAt = performance.now();
               bgVid.preload = 'auto';
               bgVid.load();
               bgVid.play().catch(() => {});
             } catch (_) {}
           }
-        }, 700);
+        }, 3500);
       }
     }
   } else if (effKind === 'web') {
@@ -9991,14 +10098,25 @@ setInterval(() => {
   if (interstellar.isLocked() && document.getElementById('interstellarLockVideo')?.classList.contains('visible')) return;
   const bgVid = document.getElementById('bgMediaVideo');
   if (bgVid && bgVid.src) {
-    if (bgVid.readyState >= 2 && !bgVid.classList.contains('visible')) {
+    const hasFrame = bgVid.readyState >= 2 && (bgVid.videoWidth > 0 || bgVid.currentTime > 0);
+    if (hasFrame && !bgVid.classList.contains('visible')) {
       bgVid.classList.add('visible');
       document.getElementById('bgMediaImg')?.classList.remove('visible');
     }
-    if (bgVid.readyState < 2 && bgVid.networkState !== 2 && !state.deckPaused) {
-      try { bgVid.preload = 'auto'; bgVid.load(); } catch (_) {}
+    const now = performance.now();
+    if (
+      !hasFrame
+      && (bgVid.networkState !== 2 || Boolean(bgVid.error))
+      && !state.deckPaused
+      && now - (bgVid._lastHealLoadAt || 0) > 3500
+    ) {
+      try {
+        bgVid._lastHealLoadAt = now;
+        bgVid.preload = 'auto';
+        bgVid.load();
+      } catch (_) {}
     }
-    if (bgVid.classList.contains('visible') && bgVid.paused) {
+    if (hasFrame && bgVid.classList.contains('visible') && bgVid.paused) {
       bgVid.play().catch(() => {});
     }
   }
@@ -11927,6 +12045,7 @@ window.addEventListener('keydown', (e) => {
     if (document.getElementById('controlCenterModal')?.classList.contains('open')) { e.preventDefault(); closeControlCenter(); }
     else if (document.getElementById('notifModal')?.classList.contains('open')) { e.preventDefault(); closeNotifDrawer(); }
     else if (document.getElementById('lanShareModal')?.classList.contains('open')) { e.preventDefault(); closeLanShareModal(); }
+  else if (document.getElementById('calendarModal')?.classList.contains('open')) { e.preventDefault(); closeCalendarModal(); }
     else if (document.getElementById('orgStudioModal')?.classList.contains('open')) { e.preventDefault(); closeOrgStudioModal(false); }
     else if (!inInput && state.category === 'ai') { e.preventDefault(); selectCategory('all'); }
   }
@@ -12460,6 +12579,403 @@ function handleGeminiTtsResult(msg) {
 }
 
 document.getElementById('btnGeminiTtsRun')?.addEventListener('click', submitGeminiTts);
+
+// =========================================================================
+// VisionOS Lunar Calendar & ID-Card Birthday Studio
+// =========================================================================
+const calState = {
+  year: new Date().getFullYear(),
+  month: new Date().getMonth() + 1,
+  selectedIso: '',
+  view: null,
+  editingId: '',
+  inputCalendar: 'solar',
+  celebrateMode: 'lunar',
+  previewTimer: 0,
+};
+
+function initCalendarSelects() {
+  const ySel = document.getElementById('calYearSelect');
+  const mSel = document.getElementById('calMonthSelect');
+  if (ySel && ySel.options.length === 0) {
+    for (let y = 1950; y <= 2060; y++) {
+      const opt = document.createElement('option');
+      opt.value = String(y);
+      opt.textContent = `${y}年`;
+      ySel.appendChild(opt);
+    }
+  }
+  if (mSel && mSel.options.length === 0) {
+    for (let m = 1; m <= 12; m++) {
+      const opt = document.createElement('option');
+      opt.value = String(m);
+      opt.textContent = `${m}月`;
+      mSel.appendChild(opt);
+    }
+  }
+}
+
+function openCalendarModal(year, month, focusIso) {
+  initCalendarSelects();
+  closeAllFloatingModals('calendarModal');
+  const now = new Date();
+  calState.year = Number(year) || now.getFullYear();
+  calState.month = Number(month) || (now.getMonth() + 1);
+  if (focusIso) calState.selectedIso = focusIso;
+  document.getElementById('calendarModal')?.classList.add('open');
+  requestCalendarMonth(calState.year, calState.month);
+}
+
+function closeCalendarModal() {
+  document.getElementById('calendarModal')?.classList.remove('open');
+}
+
+function requestCalendarMonth(year, month) {
+  calState.year = Math.max(1900, Math.min(2100, Number(year) || new Date().getFullYear()));
+  calState.month = Math.max(1, Math.min(12, Number(month) || 1));
+  post('calendar_get_month', { year: calState.year, month: calState.month });
+}
+
+function setCalSegValue(containerId, val) {
+  document.querySelectorAll(`#${containerId} .cal-seg-btn`).forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.val === val);
+  });
+}
+
+function resetCalendarForm() {
+  calState.editingId = '';
+  calState.inputCalendar = 'solar';
+  calState.celebrateMode = 'lunar';
+  const h = document.getElementById('calFormHeading');
+  if (h) h.textContent = '✨ 添加生日 / 纪念日';
+  document.getElementById('btnCalCancelEdit')?.classList.add('hidden');
+  const nameEl = document.getElementById('calInputName');
+  const dateEl = document.getElementById('calInputDate');
+  const kindEl = document.getElementById('calInputKind');
+  const leapEl = document.getElementById('calInputLeap');
+  const remEl = document.getElementById('calInputRemind');
+  if (nameEl) nameEl.value = '';
+  if (dateEl) dateEl.value = '';
+  if (kindEl) kindEl.value = 'birthday';
+  if (leapEl) leapEl.checked = false;
+  if (remEl) remEl.value = '3';
+  setCalSegValue('calSegInputCal', 'solar');
+  setCalSegValue('calSegCelebrate', 'lunar');
+  document.getElementById('calLeapWrap')?.classList.add('hidden');
+  const prev = document.getElementById('calPreviewBox');
+  if (prev) {
+    prev.classList.remove('is-err');
+    prev.textContent = '输入出生日期或身份证号，立即自动换算出生公历/农历与今年的对应日期';
+  }
+}
+
+function triggerCalendarPreview() {
+  clearTimeout(calState.previewTimer);
+  calState.previewTimer = setTimeout(() => {
+    const dateEl = document.getElementById('calInputDate');
+    const raw = (dateEl?.value || '').trim();
+    const prev = document.getElementById('calPreviewBox');
+    if (!raw) {
+      if (prev) {
+        prev.classList.remove('is-err');
+        prev.textContent = '输入出生日期或身份证号，立即自动换算出生公历/农历与今年的对应日期';
+      }
+      return;
+    }
+    post('calendar_preview_input', {
+      raw_date: raw,
+      input_calendar: calState.inputCalendar,
+      celebrate_mode: calState.celebrateMode,
+      orig_is_leap: Boolean(document.getElementById('calInputLeap')?.checked),
+      kind: document.getElementById('calInputKind')?.value || 'birthday',
+    });
+  }, 120);
+}
+
+function handleCalendarPreviewResult(msg) {
+  const prev = document.getElementById('calPreviewBox');
+  if (!prev) return;
+  if (!msg.ok) {
+    prev.classList.add('is-err');
+    prev.textContent = msg.error || '无法识别该日期';
+    return;
+  }
+  prev.classList.remove('is-err');
+  // Privacy shield: if user pasted an 18-digit ID card, immediately replace input with YYYY-MM-DD so the ID number is wiped!
+  if (msg.is_id_card) {
+    const dateEl = document.getElementById('calInputDate');
+    if (dateEl) {
+      const cleanDate = `${String(msg.parsed_year).padStart(4, '0')}-${String(msg.parsed_month).padStart(2, '0')}-${String(msg.parsed_day).padStart(2, '0')}`;
+      dateEl.value = cleanDate;
+    }
+  }
+  const orig = msg.origin || {};
+  const lines = [];
+  if (msg.is_id_card) {
+    lines.push(`<div style="color:#6ee7b7;margin-bottom:3px;">🔒 已自动提取出生日并抹除身份证号原文本</div>`);
+  }
+  lines.push(`<div>出生对照：公历 <b>${escapeHtml(orig.birth_solar_str || '')}</b> ⇄ 农历 <b>${escapeHtml(orig.birth_lunar_str || '')}</b></div>`);
+  if (msg.next_lunar) {
+    const nl = msg.next_lunar;
+    const dTxt = nl.days_until === 0 ? '今天！' : `还有 ${nl.days_until} 天`;
+    const ageTxt = nl.age_turning > 0 ? ` · ${nl.age_turning}周岁` : '';
+    lines.push(`<div>下次农历：<b>${escapeHtml(nl.solar_iso)}</b>（农历 ${escapeHtml(nl.lunar_md)} · ${dTxt}${ageTxt}）${nl.fallback_note ? ` <span style="color:#fcd34d;">(${escapeHtml(nl.fallback_note)})</span>` : ''}</div>`);
+  }
+  if (msg.next_solar) {
+    const ns = msg.next_solar;
+    const dTxt = ns.days_until === 0 ? '今天！' : `还有 ${ns.days_until} 天`;
+    lines.push(`<div>下次公历：<b>${escapeHtml(ns.solar_iso)}</b>（农历 ${escapeHtml(ns.lunar_md)} · ${dTxt}）</div>`);
+  }
+  prev.innerHTML = lines.join('');
+}
+
+function handleCalendarMonthResult(view) {
+  if (!view) return;
+  calState.view = view;
+  calState.year = view.year;
+  calState.month = view.month;
+  if (Array.isArray(view.upcoming)) {
+    state.calendarUpcoming = view.upcoming;
+  }
+  const titleEl = document.getElementById('calMonthTitle');
+  const gzEl = document.getElementById('calGanzhiPill');
+  const subEl = document.getElementById('calModalSub');
+  const ySel = document.getElementById('calYearSelect');
+  const mSel = document.getElementById('calMonthSelect');
+  if (titleEl) titleEl.textContent = `${view.year}年 ${view.month}月`;
+  if (gzEl) gzEl.textContent = view.header_ganzhi || '';
+  if (subEl) subEl.textContent = `今日 ${view.today_iso} · ${view.today_lunar_full} · 填身份证日期自动换算今年公历/农历双标注`;
+  if (ySel) ySel.value = String(view.year);
+  if (mSel) mSel.value = String(view.month);
+
+  const cells = Array.isArray(view.cells) ? view.cells : [];
+  if (!calState.selectedIso || !cells.some(c => c.iso === calState.selectedIso)) {
+    const todayCell = cells.find(c => c.is_today) || cells.find(c => c.in_month) || cells[0];
+    calState.selectedIso = todayCell ? todayCell.iso : '';
+  }
+
+  const grid = document.getElementById('calGrid');
+  if (grid) {
+    grid.innerHTML = cells.map(c => {
+      const subText = c.festival || c.solar_term || c.lunar_short || '';
+      const subCls = c.festival ? 'is-fest' : c.solar_term ? 'is-term' : '';
+      const tags = (c.events || []).slice(0, 2).map(ev => {
+        const cls = ev.kind === 'anniversary' ? 'is-anniv' : ev.occ_calendar === 'solar' ? 'is-solar' : '';
+        const icon = ev.kind === 'anniversary' ? '💍' : ev.kind === 'event' ? '📌' : '🎂';
+        const suffix = ev.occ_calendar === 'lunar' ? '农' : '公';
+        return `<span class="cal-ev-tag ${cls}" title="${escapeHtml(ev.name)} (${ev.occ_calendar === 'lunar' ? '农历' : '公历'})">${icon}${escapeHtml(ev.name)}·${suffix}</span>`;
+      }).join('');
+      return `
+        <div class="cal-cell ${c.in_month ? '' : 'is-out'} ${c.is_today ? 'is-today' : ''} ${c.is_weekend ? 'is-wk' : ''} ${c.iso === calState.selectedIso ? 'is-selected' : ''}" data-cal-iso="${escapeHtml(c.iso)}">
+          <div class="cal-cell-top">
+            <span class="cal-day-num">${c.day}</span>
+            <span class="cal-lunar-lbl ${subCls}">${escapeHtml(subText)}</span>
+          </div>
+          <div class="cal-cell-tags">${tags}</div>
+        </div>`;
+    }).join('');
+  }
+
+  renderCalendarDayDetail();
+  renderCalendarUpcoming(view.upcoming || []);
+}
+
+function renderCalendarDayDetail() {
+  const cells = calState.view?.cells || [];
+  const cell = cells.find(c => c.iso === calState.selectedIso);
+  const sEl = document.getElementById('calDetailSolar');
+  const lEl = document.getElementById('calDetailLunar');
+  const evEl = document.getElementById('calDetailEvents');
+  if (!cell || !sEl || !lEl || !evEl) return;
+  const extras = [cell.festival, cell.solar_term].filter(Boolean).join(' · ');
+  sEl.textContent = `${cell.year}年${cell.month}月${cell.day}日${extras ? `（${extras}）` : ''}`;
+  lEl.textContent = cell.lunar_full || '';
+  if (cell.events && cell.events.length > 0) {
+    evEl.innerHTML = cell.events.map(ev => {
+      const calLabel = ev.occ_calendar === 'lunar' ? '农历' : '公历';
+      const ageTxt = ev.kind === 'birthday' && ev.age_turning > 0 ? ` · ${ev.age_turning}周岁` : '';
+      const cls = ev.kind === 'anniversary' ? 'is-anniv' : ev.occ_calendar === 'solar' ? 'is-solar' : '';
+      return `<span class="cal-ev-tag ${cls}" style="font-size:11.5px;padding:3px 9px;">🎂 ${escapeHtml(ev.name)}（${calLabel}${ageTxt} · 原出生 ${escapeHtml(ev.birth_solar_str)} / ${escapeHtml(ev.birth_lunar_str)}）</span>`;
+    }).join('');
+  } else {
+    evEl.innerHTML = `<span style="font-size:11.5px;color:rgba(203,213,225,0.52);">这一天暂无生日或纪念日</span>`;
+  }
+}
+
+function renderCalendarUpcoming(list) {
+  const box = document.getElementById('calUpcomingList');
+  const cnt = document.getElementById('calUpcomingCount');
+  if (cnt) cnt.textContent = String(list.length);
+  if (!box) return;
+  if (!list.length) {
+    box.innerHTML = `<div class="sm-empty">还没有添加生日或纪念日，在下方输入姓名与出生日期（或身份证号）即可自动双历标注</div>`;
+    return;
+  }
+  box.innerHTML = list.map(o => {
+    const calLabel = o.occ_calendar === 'lunar' ? '农历' : '公历';
+    const origLabel = o.input_calendar === 'lunar' ? '原登记农历' : '原登记公历';
+    const kindLabel = o.kind === 'anniversary' ? '纪念日' : o.kind === 'event' ? '日程' : '生日';
+    const ageTxt = o.kind === 'birthday' && o.age_turning > 0 ? ` · ${o.age_turning}周岁` : '';
+    const dBadge = o.days_until === 0 ? '🎉 今天过生！' : o.days_until === 1 ? '明天' : `还有 ${o.days_until} 天`;
+    const isSoon = o.days_until <= (o.remind_days ?? 3);
+    return `
+      <div class="cal-up-item ${isSoon ? 'is-soon' : ''}" data-cal-jump-y="${o.solar_date?.year}" data-cal-jump-m="${o.solar_date?.month}" data-cal-jump-iso="${escapeHtml(o.solar_iso)}">
+        <div class="cal-up-info">
+          <div class="cal-up-title">
+            <span>${o.kind === 'anniversary' ? '💍' : o.kind === 'event' ? '📌' : '🎂'} ${escapeHtml(o.name)}</span>
+            <span class="sm-badge">${calLabel}${kindLabel}${ageTxt}</span>
+          </div>
+          <div class="cal-up-sub">
+            今年公历 <b>${escapeHtml(o.solar_iso)}</b> · 农历 ${escapeHtml(o.lunar_md)}<br/>
+            ${origLabel} · 出生 ${escapeHtml(o.birth_solar_str)}（${escapeHtml(o.zodiac)}）
+          </div>
+        </div>
+        <div class="cal-up-right">
+          <span class="cal-days-badge ${o.days_until === 0 ? 'is-today' : ''}">${dBadge}</span>
+          <div class="cal-up-actions">
+            <button type="button" class="cal-up-act" data-cal-edit="${escapeHtml(o.event_id)}" title="编辑">✎</button>
+            <button type="button" class="cal-up-act del" data-cal-del="${escapeHtml(o.event_id)}" title="删除">×</button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+document.getElementById('hudClock')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openCalendarModal();
+});
+document.getElementById('btnQuickCalendar')?.addEventListener('click', () => {
+  closeHudToolsPopover?.();
+  openCalendarModal();
+});
+document.getElementById('btnCloseCalendar')?.addEventListener('click', closeCalendarModal);
+document.getElementById('calendarModal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'calendarModal') closeCalendarModal();
+});
+document.getElementById('btnCalToday')?.addEventListener('click', () => {
+  const now = new Date();
+  calState.selectedIso = '';
+  requestCalendarMonth(now.getFullYear(), now.getMonth() + 1);
+});
+document.getElementById('btnCalPrevMonth')?.addEventListener('click', () => {
+  let y = calState.year, m = calState.month - 1;
+  if (m < 1) { m = 12; y -= 1; }
+  requestCalendarMonth(y, m);
+});
+document.getElementById('btnCalNextMonth')?.addEventListener('click', () => {
+  let y = calState.year, m = calState.month + 1;
+  if (m > 12) { m = 1; y += 1; }
+  requestCalendarMonth(y, m);
+});
+document.getElementById('calYearSelect')?.addEventListener('change', (e) => {
+  requestCalendarMonth(Number(e.target.value), calState.month);
+});
+document.getElementById('calMonthSelect')?.addEventListener('change', (e) => {
+  requestCalendarMonth(calState.year, Number(e.target.value));
+});
+document.getElementById('calGrid')?.addEventListener('click', (e) => {
+  const cell = e.target.closest('[data-cal-iso]');
+  if (!cell) return;
+  calState.selectedIso = cell.dataset.calIso || '';
+  document.querySelectorAll('#calGrid .cal-cell').forEach(el => {
+    el.classList.toggle('is-selected', el.dataset.calIso === calState.selectedIso);
+  });
+  renderCalendarDayDetail();
+});
+document.getElementById('calUpcomingList')?.addEventListener('click', (e) => {
+  const delBtn = e.target.closest('[data-cal-del]');
+  if (delBtn) {
+    e.stopPropagation();
+    const id = delBtn.dataset.calDel;
+    post('calendar_delete_event', { id, view_year: calState.year, view_month: calState.month });
+    if (calState.editingId === id) resetCalendarForm();
+    return;
+  }
+  const editBtn = e.target.closest('[data-cal-edit]');
+  if (editBtn) {
+    e.stopPropagation();
+    const id = editBtn.dataset.calEdit;
+    const ev = (state.config?.calendar_events || []).find(x => x.id === id);
+    if (ev) {
+      calState.editingId = ev.id;
+      calState.inputCalendar = ev.input_calendar || 'solar';
+      calState.celebrateMode = ev.celebrate_mode || 'lunar';
+      const h = document.getElementById('calFormHeading');
+      if (h) h.textContent = `✎ 编辑「${ev.name}」`;
+      document.getElementById('btnCalCancelEdit')?.classList.remove('hidden');
+      const nameEl = document.getElementById('calInputName');
+      const dateEl = document.getElementById('calInputDate');
+      const kindEl = document.getElementById('calInputKind');
+      const leapEl = document.getElementById('calInputLeap');
+      const remEl = document.getElementById('calInputRemind');
+      if (nameEl) nameEl.value = ev.name || '';
+      if (dateEl) {
+        dateEl.value = `${String(ev.orig_year).padStart(4, '0')}-${String(ev.orig_month).padStart(2, '0')}-${String(ev.orig_day).padStart(2, '0')}`;
+      }
+      if (kindEl) kindEl.value = ev.kind || 'birthday';
+      if (leapEl) leapEl.checked = Boolean(ev.orig_is_leap);
+      if (remEl) remEl.value = String(ev.remind_days ?? 3);
+      setCalSegValue('calSegInputCal', calState.inputCalendar);
+      setCalSegValue('calSegCelebrate', calState.celebrateMode);
+      document.getElementById('calLeapWrap')?.classList.toggle('hidden', calState.inputCalendar !== 'lunar');
+      triggerCalendarPreview();
+    }
+    return;
+  }
+  const row = e.target.closest('[data-cal-jump-iso]');
+  if (row) {
+    calState.selectedIso = row.dataset.calJumpIso || '';
+    requestCalendarMonth(Number(row.dataset.calJumpY), Number(row.dataset.calJumpM));
+  }
+});
+document.getElementById('calSegInputCal')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.cal-seg-btn');
+  if (!btn) return;
+  calState.inputCalendar = btn.dataset.val || 'solar';
+  setCalSegValue('calSegInputCal', calState.inputCalendar);
+  document.getElementById('calLeapWrap')?.classList.toggle('hidden', calState.inputCalendar !== 'lunar');
+  triggerCalendarPreview();
+});
+document.getElementById('calSegCelebrate')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.cal-seg-btn');
+  if (!btn) return;
+  calState.celebrateMode = btn.dataset.val || 'lunar';
+  setCalSegValue('calSegCelebrate', calState.celebrateMode);
+  triggerCalendarPreview();
+});
+document.getElementById('calInputDate')?.addEventListener('input', triggerCalendarPreview);
+document.getElementById('calInputLeap')?.addEventListener('change', triggerCalendarPreview);
+document.getElementById('calInputKind')?.addEventListener('change', triggerCalendarPreview);
+document.getElementById('btnCalCancelEdit')?.addEventListener('click', resetCalendarForm);
+document.getElementById('btnCalSaveEvent')?.addEventListener('click', () => {
+  const name = (document.getElementById('calInputName')?.value || '').trim();
+  const raw_date = (document.getElementById('calInputDate')?.value || '').trim();
+  if (!name) {
+    showToast('请填写姓名或纪念日名称');
+    document.getElementById('calInputName')?.focus();
+    return;
+  }
+  if (!raw_date) {
+    showToast('请填写出生日期或粘贴身份证号');
+    document.getElementById('calInputDate')?.focus();
+    return;
+  }
+  post('calendar_upsert_event', {
+    id: calState.editingId || '',
+    name,
+    kind: document.getElementById('calInputKind')?.value || 'birthday',
+    raw_date,
+    input_calendar: calState.inputCalendar,
+    celebrate_mode: calState.celebrateMode,
+    orig_is_leap: Boolean(document.getElementById('calInputLeap')?.checked),
+    remind_days: Number(document.getElementById('calInputRemind')?.value ?? 3),
+    note: '',
+    view_year: calState.year,
+    view_month: calState.month,
+  });
+  resetCalendarForm();
+});
 
 // Background warm-up: pre-index all installed Start Menu & Desktop apps so Win Spotlight finds WeChat/QQ/Chrome/etc. in 0ms!
 setTimeout(() => {

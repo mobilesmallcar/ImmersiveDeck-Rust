@@ -31,11 +31,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
-    GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindow, KillTimer, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, HHOOK, HWND_MESSAGE,
-    KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WINDOW_EX_STYLE,
+    AllowSetForegroundWindow, CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+    EnumWindows, GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowTextW,
+    GetWindowThreadProcessId, IsWindow, KillTimer, PostMessageW, PostQuitMessage, RegisterClassW,
+    SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, HHOOK,
+    HWND_MESSAGE, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL,
+    WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW,
     WS_EX_TOOLWINDOW,
 };
@@ -166,6 +167,14 @@ fn is_external_fullscreen_game() -> bool {
 fn dispatch_bridge_action(action: BridgeAction) {
     if let Some(host) = resolve_live_host_hwnd() {
         unsafe {
+            let mut host_pid = HOST_PID.load(Ordering::Relaxed);
+            if host_pid == 0 {
+                GetWindowThreadProcessId(host, Some(&mut host_pid));
+            }
+            if host_pid != 0 {
+                let _ = AllowSetForegroundWindow(host_pid);
+            }
+            let _ = AllowSetForegroundWindow(u32::MAX);
             let _ = PostMessageW(
                 host,
                 WM_DECK_ALTTAB_BRIDGE,

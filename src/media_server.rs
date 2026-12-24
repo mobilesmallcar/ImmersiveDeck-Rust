@@ -125,7 +125,20 @@ pub fn is_path_allowed(candidate: &Path, allow_roots: &[PathBuf]) -> bool {
     false
 }
 
+/// Maximum bytes served in a single response for open-ended `Range: bytes=<start>-` requests
+/// on streaming video/audio files: 16 MiB streams ~2.6s of 50 Mbps 2K60 MP4 per chunk while
+/// preventing 250 MB+ files from blocking a worker thread in one blast.
+pub const OPEN_ENDED_MEDIA_RANGE_WINDOW: u64 = 16 * 1024 * 1024;
+
 pub fn parse_range_header(header: &str, file_len: u64) -> Option<(u64, u64)> {
+    parse_range_header_with_window(header, file_len, None)
+}
+
+pub fn parse_range_header_with_window(
+    header: &str,
+    file_len: u64,
+    open_ended_max_len: Option<u64>,
+) -> Option<(u64, u64)> {
     if file_len == 0 {
         return None;
     }
@@ -145,7 +158,11 @@ pub fn parse_range_header(header: &str, file_len: u64) -> Option<(u64, u64)> {
         return None;
     }
     let end = if end_s.is_empty() {
-        file_len - 1
+        let full_end = file_len - 1;
+        match open_ended_max_len.filter(|&w| w > 0) {
+            Some(win) => full_end.min(start.saturating_add(win - 1)),
+            None => full_end,
+        }
     } else {
         end_s.parse::<u64>().ok()?.min(file_len - 1)
     };
@@ -331,8 +348,14 @@ fn handle_client(mut stream: TcpStream, token: &str, allow_roots: &Arc<RwLock<Ve
     let file_len = meta.len();
     let ctype = content_type_for(&path);
 
+    let open_ended_win = if ctype.starts_with("video/") || ctype.starts_with("audio/") {
+        Some(OPEN_ENDED_MEDIA_RANGE_WINDOW)
+    } else {
+        None
+    };
+
     let (status_line, start, end) = if let Some(rh) = range_hdr {
-        match parse_range_header(&rh, file_len) {
+        match parse_range_header_with_window(&rh, file_len, open_ended_win) {
             Some((s, e)) => ("HTTP/1.1 206 Partial Content", s, e),
             None => {
                 write_status(&mut stream, 416, "Range Not Satisfiable");
@@ -384,12 +407,16 @@ fn handle_client(mut stream: TcpStream, token: &str, allow_roots: &Arc<RwLock<Ve
     }
     let _ = stream.flush();
     let _ = stream.shutdown(std::net::Shutdown::Write);
-    // Graceful TCP FIN drain on Windows Winsock: prevents RST truncating 500KB+ local JPEGs in WebView2!
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(120)));
-    let mut drain = [0u8; 256];
-    while let Ok(n) = stream.read(&mut drain) {
-        if n == 0 {
-            break;
+    // Graceful TCP FIN drain on Windows Winsock for full-file image responses (prevents RST
+    // truncating 500KB+ local JPEGs in WebView2). Skip on streaming video/audio 206 chunks so
+    // high-bitrate 50 Mbps wallpapers never stall 120ms between sequential Range requests.
+    if !(status_line.contains("206") && (ctype.starts_with("video/") || ctype.starts_with("audio/"))) {
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(120)));
+        let mut drain = [0u8; 256];
+        while let Ok(n) = stream.read(&mut drain) {
+            if n == 0 {
+                break;
+            }
         }
     }
 }
@@ -491,6 +518,44 @@ mod tests {
         assert!(headers.contains("Content-Range: bytes 10-25/64"));
         assert_eq!(body, &payload[10..=25]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_ended_video_range_is_capped_to_window_while_explicit_ranges_stay_exact() {
+        let total = 250 * 1024 * 1024u64;
+        assert_eq!(
+            parse_range_header_with_window("bytes=0-", total, Some(OPEN_ENDED_MEDIA_RANGE_WINDOW)),
+            Some((0, OPEN_ENDED_MEDIA_RANGE_WINDOW - 1))
+        );
+        assert_eq!(
+            parse_range_header_with_window(
+                &format!("bytes={}-", OPEN_ENDED_MEDIA_RANGE_WINDOW),
+                total,
+                Some(OPEN_ENDED_MEDIA_RANGE_WINDOW)
+            ),
+            Some((
+                OPEN_ENDED_MEDIA_RANGE_WINDOW,
+                OPEN_ENDED_MEDIA_RANGE_WINDOW * 2 - 1
+            ))
+        );
+        // Near EOF should clamp cleanly to file_len - 1
+        assert_eq!(
+            parse_range_header_with_window(
+                &format!("bytes={}-", total - 1024),
+                total,
+                Some(OPEN_ENDED_MEDIA_RANGE_WINDOW)
+            ),
+            Some((total - 1024, total - 1))
+        );
+        // Explicit end and suffix ranges must never be truncated by the open-ended window
+        assert_eq!(
+            parse_range_header_with_window("bytes=0-10000000", total, Some(OPEN_ENDED_MEDIA_RANGE_WINDOW)),
+            Some((0, 10_000_000))
+        );
+        assert_eq!(
+            parse_range_header_with_window("bytes=-1024", total, Some(OPEN_ENDED_MEDIA_RANGE_WINDOW)),
+            Some((total - 1024, total - 1))
+        );
     }
 
     #[test]

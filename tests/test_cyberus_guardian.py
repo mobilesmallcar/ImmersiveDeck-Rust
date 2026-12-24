@@ -99,6 +99,31 @@ class CyberusGuardianWatchdogTests(unittest.TestCase):
             self.assertEqual(action, "recovered_during_grace")
             self.assertEqual(events, ["restore_taskbar", "grace_wait"])
 
+    def test_guardian_clears_manual_quit_flag_from_previous_boot_and_autostarts(self):
+        import time
+        import cyberus_guardian as cg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            flag = os.path.join(tmp, "manual_quit.flag")
+            with open(flag, "w", encoding="utf-8") as f:
+                f.write("1")
+            now = time.time()
+            # Simulate flag written 1 hour before Windows rebooted
+            os.utime(flag, (now - 3600, now - 3600))
+
+            events = []
+            action = cg.guardian_step(
+                data_dir=tmp,
+                find_pids_fn=lambda: [],
+                restore_taskbar_fn=lambda: events.append("restore_taskbar"),
+                launch_fn=lambda: events.append("launch_deck") or True,
+                grace_sleep_fn=lambda _s: events.append("grace_wait"),
+                boot_time_fn=lambda: now - 30.0,
+            )
+            self.assertEqual(action, "respawned")
+            self.assertFalse(os.path.exists(flag), "Stale pre-boot manual_quit.flag must be deleted after reboot!")
+            self.assertEqual(events, ["restore_taskbar", "grace_wait", "launch_deck"])
+
 
 if __name__ == "__main__":
     unittest.main()

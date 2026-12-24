@@ -2,6 +2,28 @@
 
 All notable changes to **ImmersiveDeck** are documented in this file.
 
+## [Unreleased]
+
+### ✨ New Features
+- **📅 VisionOS 万年历与身份证公历/农历生日管家 (`src/lunar_cal.rs`)**
+  - 内置 1900–2100 完整纯 Rust 农历/公历双向引擎、二十四节气、传统与公历节日、干支生肖标注。
+  - 支持直接粘贴 18 位身份证号自动提取出生年月日并**立即抹除原号码不落盘**；指定「公历」或「农历」后自动换算今年对应的公历与农历双标注日期（自动处理闰月与农历小月 29/30 回退）。
+  - 点击顶栏时钟、快捷日历图标或 `Win` 全局搜「生日 / 过生 / 纪念日 / 日历 / 姓名」即可秒看近期倒计时，并按提前提醒天数自动同步至每日待办清单与右上角任务悬浮窗。
+- **🤖 赛博斯自然语言直达反重力与日历工具**
+  - 支持「调起反重力 / 交给反重力 / 让反重力……」等自然表达 0ms 零确认直连 Antigravity 执行编码与自动化任务；新增原生 `calendar_action` 工具，支持语音/文字直接打开日历、查询近期生日或快速添加公历/农历生日提醒。
+- **🛡️ 管理员同级最高权限自启脚本 (`scripts/elevate_imdeck.ps1`)**
+  - 为以管理员权限（`0x3000`）启动的电竞游戏与启动器（如 WeGame、无畏契约）提供一键计划任务 `RunLevel=Highest` 提权脚本，彻底打通 Windows UIPI 焦点壁垒且以后每次开机免 UAC 弹窗。
+
+### 🐛 Bug Fixes & Performance
+- **🎮 电竞游戏零侵入切窗（修复无畏契约切换卡顿/失焦/切不过去）**
+  - 禁止对游戏进程（`VALORANT-Win64-Shipping`、`League of Legends`、Unreal Shipping 等）调用 `AttachThreadInput`、`SW_MINIMIZE / WM_SYSCOMMAND(SC_MINIMIZE)`、`TOPMOST` 双切和 220ms 后的 `PrintWindow` 截屏；
+  - 修复 `Alt+Tab` 从普通窗口（如 Antigravity）切向游戏时因缺少 `AllowSetForegroundWindow` 与普通 `HWND_TOP` Z 序提级导致的切窗失败；
+  - 彻底静默游戏前台期间每 4 秒的 `BitBlt` 取色与悬浮层 `TOPMOST` 重置，并修复鼠标停在屏幕边缘导致主舱不让出焦点的问题。
+- **🎬 根治超大高码率（250MB / 50Mbps）2 号桌面动态壁纸偶发消失与冷切卡顿**
+  - 移除会打断正在加载视频流的 `700ms` 自杀式 `load()` 看门狗与 `desktop_fast_switch` 重复重入；
+  - 后台槽位采用 `preload="metadata"` 轻量预读，切过去直接复用已解析头继续 `play()` 零重建，并为 `media_server.rs` 视频流开放式 `Range` 加入 `16 MiB` 分片限窗（跳过 `120ms` TCP drain）。
+- **🚀 强保障开机必自启**：退出当前会话不再禁用 `ImmersiveDeck_CyberusService` 或关闭 `auto_start`；守护进程 `cyberus_guardian.py` 通过 `GetTickCount64` 自动清理上一次开机前的残留 `manual_quit.flag`，确保每次重启必定自动启动且不与普通权限 `HKCU\Run` 抢跑。
+
 ## [v1.1.1] - 2026-12-23
 
 ### 🚀 Distribution & Zero-DLL Single-EXE

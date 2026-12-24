@@ -47,8 +47,13 @@ use immersive_deck::config::{
     app_data_dir, ensure_ai_domain_defaults, hash_lock_pin, is_allowed_in_mode, load_or_create_config,
     local_date_key_now, prune_todos_to_cap, refresh_todos_for_day, resolve_effective_wallpaper,
     save_config, save_config_async, sync_active_mode_filter, validate_hotkey, verify_lock_pin,
-    AppConfig, AppSettings, DeckItem, DesktopSpace, DisplayStylePreset, ItemKind, ModeProfile,
-    PeripheralDriver, RecentEntry, ScriptTool, TodoItem, MAX_DAILY_TODOS,
+    AppConfig, AppSettings, CalendarEvent, DeckItem, DesktopSpace, DisplayStylePreset, ItemKind,
+    ModeProfile, PeripheralDriver, RecentEntry, ScriptTool, TodoItem, MAX_DAILY_TODOS,
+};
+use immersive_deck::lunar_cal::{
+    build_calendar_month_view, build_upcoming_occurrences, local_solar_today,
+    parse_id_or_date_input, project_event_in_solar_year, resolve_event_origin,
+    sync_calendar_reminders_to_todos,
 };
 use immersive_deck::control_center::{
     capture_control_center_fast_state, capture_control_center_snapshot, connect_wifi_ssid,
@@ -112,7 +117,7 @@ use immersive_deck::window_mgr::{
     ensure_windows_taskbar_hidden_fast, find_running_game_window_hwnd,
     focus_external_window_with_backdrop, get_foreground_hwnd_raw,
     get_system_dpi_percent, get_window_rect_tuple, get_window_top_left, handoff_focus_away_from, hide_overlay_window, install_desktop_subclass,
-    is_alt_tab_any_key_held, is_alt_tab_tab_key_held, is_cursor_inside_window,
+    is_actual_game_process_stem, is_alt_tab_any_key_held, is_alt_tab_tab_key_held, is_cursor_inside_window,
     is_exact_window_foreground, is_foreground_in_movesize, is_fullscreen_game_active, is_left_mouse_button_down,
     is_monitor_fully_occluded_by_external_app, is_os_window_movesize_active, is_pinned_to_bottom, is_shift_key_held,
     is_win_search_suppressed, is_win_tab_any_key_held,
@@ -911,6 +916,7 @@ fn sync_home_state_force(home: &WebView, cfg: &AppConfig, media: &MediaServerHan
             "history": self_dev_hist,
         },
         "alarms": alarms,
+        "calendar_upcoming": build_upcoming_occurrences(&cfg.calendar_events, local_solar_today()),
         "has_api_key": has_api_key,
         "has_tts_api_key": has_tts_key,
         "media_base": format!("http://127.0.0.1:{}", media.port),
@@ -944,8 +950,9 @@ static FH_RADAR_SEQ: AtomicU64 = AtomicU64::new(0);
 static CC_SNAP_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 fn restore_external_windows_integrations() {
-    use std::os::windows::process::CommandExt;
-    // 1. Restore PowerToys Keyboard Manager backup if setup_env.ps1 created one
+    // Restore PowerToys Keyboard Manager backup if setup_env.ps1 created one.
+    // Note: intentionally keep ImmersiveDeck_CyberusService and HKCU Run auto-start intact so
+    // rebooting Windows ALWAYS auto-starts ImmersiveDeck.
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         let pt_dir = PathBuf::from(local)
             .join("Microsoft")
@@ -958,11 +965,6 @@ fn restore_external_windows_integrations() {
             let _ = std::fs::remove_file(&pt_bak);
         }
     }
-    // 2. Disable optional scheduled guardian task if present (non-destructive; user can re-enable anytime)
-    let _ = std::process::Command::new("schtasks")
-        .args(["/change", "/tn", "ImmersiveDeck_CyberusService", "/disable"])
-        .creation_flags(0x0800_0000)
-        .output();
 }
 
 fn shutdown_org_studio_server() {
@@ -1537,8 +1539,42 @@ fn main() {
         }
         let today = local_date_key_now();
         let (todo_changed, _) = refresh_todos_for_day(&mut cfg, &today);
-        if todo_changed || startup_changed {
+        let cal_rem_changed = sync_calendar_reminders_to_todos(
+            &cfg.calendar_events,
+            &mut cfg.todos,
+            local_solar_today(),
+            now_secs(),
+        );
+        if cal_rem_changed {
+            let _ = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+        }
+        if todo_changed || cal_rem_changed || startup_changed {
             let _ = save_config(&config_path, &cfg);
+        }
+        // Self-heal boot auto-start without letting a Medium-integrity HKCU\Run entry race against
+        // an elevated `ImmersiveDeck_CyberusService` Scheduled Task on Windows logon!
+        if cfg.settings.auto_start {
+            let exe_opt = std::env::current_exe().ok();
+            thread::spawn(move || {
+                use std::os::windows::process::CommandExt;
+                let has_task = std::process::Command::new("schtasks")
+                    .args(["/query", "/tn", "ImmersiveDeck_CyberusService"])
+                    .creation_flags(0x0800_0000)
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false);
+                if has_task {
+                    let _ = std::process::Command::new("schtasks")
+                        .args(["/change", "/tn", "ImmersiveDeck_CyberusService", "/enable"])
+                        .creation_flags(0x0800_0000)
+                        .output();
+                    if let Some(ref exe) = exe_opt {
+                        let _ = set_auto_start(false, exe);
+                    }
+                } else if let Some(ref exe) = exe_opt {
+                    let _ = set_auto_start(true, exe);
+                }
+            });
         }
     }
     let mut cfg_dirty = false;
@@ -2230,9 +2266,12 @@ fn main() {
                     || is_os_window_movesize_active()
                     || (last_drag_end > 0 && now_ms_bg.saturating_sub(last_drag_end) < 750);
 
-                // 2. Sample background luminance behind Cyberus Orb & re-assert topmost Z-order every 4s
-                //    SKIPPED whenever left mouse button is down so window dragging NEVER stutters on DWM!
-                if tick % 4 == 0 && !mouse_dragging {
+                let in_fs_game = is_fullscreen_game_active();
+
+                // 2. Sample background luminance behind Cyberus Orb & re-assert topmost Z-order every 4s.
+                //    SKIPPED while an active fullscreen/borderless game (VALORANT/LoL) is foreground OR left mouse
+                //    button is down, so GDI BitBlt + HWND_TOPMOST NEVER disturb DXGI Independent Flip / MPO!
+                if tick % 4 == 0 && !mouse_dragging && !in_fs_game {
                     let is_light = if orb_en_bg.load(Ordering::Relaxed) {
                         let corner = orb_corner_bg.read().ok().map(|g| g.clone()).unwrap_or_else(|| "bottom_right".into());
                         sample_corner_is_light_bg(&corner)
@@ -2245,7 +2284,7 @@ fn main() {
                 // 3. Auto-pause always-on wake-word ONLY when an ACTUAL fullscreen game is foreground (0% mic distraction in VALORANT/LOL!)
                 if tick % 2 == 0 {
                     let enabled = al_bg.load(Ordering::Relaxed);
-                    let pause_game = ap_bg.load(Ordering::Relaxed) && is_fullscreen_game_active();
+                    let pause_game = ap_bg.load(Ordering::Relaxed) && in_fs_game;
                     let want = enabled && !pause_game;
                     if last_want_watch != Some(want) {
                         last_want_watch = Some(want);
@@ -2256,7 +2295,6 @@ fn main() {
                 // 4. Pause 4K wallpaper video decoding ONLY when fullscreen game is active OR a maximized
                 //    external app completely covers 100% of the monitor (never pause while Interstellar Lock is active!).
                 //    Compares against shared WP_VIDEO_HARD_PAUSED so fast <1s Deck toggles or Alt+1/2/3 switches never desync!
-                let in_fs_game = is_fullscreen_game_active();
                 let locked_now = INTERSTELLAR_LOCKED_MIRROR.load(Ordering::Relaxed);
                 let fully_occluded = !HOME_AWAKE_MIRROR.load(Ordering::Relaxed)
                     && is_monitor_fully_occluded_by_external_app(HWND(home_raw_bg as *mut _));
@@ -3165,12 +3203,14 @@ fn main() {
         HOME_AWAKE_MIRROR.store(false, Ordering::Relaxed);
         hd_audio.set_active(false);
         if desktop_mode {
+            // Strip TOPMOST with SWP_NOACTIVATE first, hand off foreground while ImmersiveDeck still
+            // holds the foreground lock (critical for 0x3000 elevated games like VALORANT!), then sink to HWND_BOTTOM.
             set_dynamic_topmost(hwnd, false);
-            set_pinned_to_bottom(hwnd, true);
-            *is_visible = true;
             if restore_prev_focus {
                 handoff_focus_away_from(hwnd, last_fg_before_deck);
             }
+            set_pinned_to_bottom(hwnd, true);
+            *is_visible = true;
         } else {
             window.set_visible(false);
             *is_visible = false;
@@ -3275,11 +3315,12 @@ fn main() {
                                     if is_deck_raised {
                                         home_awake_flag.store(true, Ordering::Relaxed);
                                         HOME_AWAKE_MIRROR.store(true, Ordering::Relaxed);
+                                        WP_VIDEO_HARD_PAUSED.store(false, Ordering::Relaxed);
                                         audio_ctrl.set_active(music_playing_flag.load(Ordering::Relaxed));
                                         if HOME_STATE_DIRTY.swap(false, Ordering::Relaxed) {
                                             sync_home_state_force(&home_wv, &cfg, &media_server, &data_dir);
                                         }
-                                        let _ = home_wv.evaluate_script("window.__deckPause && window.__deckPause(false);");
+                                        let _ = home_wv.evaluate_script("window.__setWallpaperVideoPaused && window.__setWallpaperVideoPaused(false); window.__deckPause && window.__deckPause(false);");
                                         spawn_running_windows_refresh(
                                             proxy.clone(),
                                             icons_dir.clone(),
@@ -3288,13 +3329,15 @@ fn main() {
                                     }
                                 } else {
                                     let fg_now = get_foreground_hwnd_raw();
-                                    let focus_on_own_overlay = fg_now == hwnd.0 as isize
+                                    let fg_is_own_window = fg_now == hwnd.0 as isize
                                         || fg_now == orb_hwnd.0 as isize
                                         || fg_now == voice_ov_hwnd.0 as isize
                                         || fg_now == top_hud_hwnd.0 as isize
-                                        || fg_now == side_cards_hwnd.0 as isize
-                                        || is_cursor_inside_window(orb_hwnd)
-                                        || is_cursor_inside_window(side_cards_hwnd);
+                                        || fg_now == side_cards_hwnd.0 as isize;
+                                    // Only count cursor-over-overlay as staying on Deck when NO external window took foreground!
+                                    // Otherwise switching to a game while cursor rests near the corner/edge leaves Deck stuck raised.
+                                    let focus_on_own_overlay = fg_is_own_window
+                                        || (fg_now == 0 && (is_cursor_inside_window(orb_hwnd) || is_cursor_inside_window(side_cards_hwnd)));
                                     if !interstellar_locked
                                         && !voice_overlay_open
                                         && !voice_overlay_preview_open
@@ -3798,6 +3841,7 @@ fn main() {
                         return;
                     }
                     last_desktop_hk_at = Instant::now();
+                    win_d_guard_seq.fetch_add(1, Ordering::Relaxed);
                     if let Some(desk) = cfg.settings.desktop_spaces.get(slot).cloned() {
                         let target_mode = if cfg.settings.mode_profiles.iter().any(|p| p.id == desk.mode_id) {
                             desk.mode_id.clone()
@@ -4025,7 +4069,16 @@ fn main() {
                 }
                 UserEvent::DailyTodoRefresh(today) => {
                     let (changed, evicted) = refresh_todos_for_day(&mut cfg, &today);
-                    if changed {
+                    let cal_rem_changed = sync_calendar_reminders_to_todos(
+                        &cfg.calendar_events,
+                        &mut cfg.todos,
+                        local_solar_today(),
+                        now_secs(),
+                    );
+                    if cal_rem_changed {
+                        let _ = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+                    }
+                    if changed || cal_rem_changed {
                         save_config_async(&config_path, &cfg);
                         if !evicted.is_empty() {
                             eval_home(&home_wv, &json!({
@@ -6067,10 +6120,8 @@ fn main() {
                     alttab_supervisor.stop();
                     shutdown_org_studio_server();
                     let _ = lan_share.stop();
-                    cfg.settings.auto_start = false;
-                    if let Ok(exe) = std::env::current_exe() {
-                        let _ = set_auto_start(false, &exe);
-                    }
+                    // Preserve auto_start & scheduled task so next Windows boot always launches ImmersiveDeck;
+                    // manual_quit.flag pauses Guardian only for the remainder of the current boot session.
                     restore_external_windows_integrations();
                     let _ = restore_captured_baseline();
                     set_windows_taskbar_visible(true);
@@ -6583,7 +6634,8 @@ fn main() {
                 }
                 UserEvent::OrbBgTick(is_light) => {
                     let last_drag_ms = LAST_MOUSE_DRAG_END_MS.load(Ordering::Relaxed);
-                    if is_left_mouse_button_down()
+                    if is_fullscreen_game_active()
+                        || is_left_mouse_button_down()
                         || is_foreground_in_movesize()
                         || (last_drag_ms > 0 && raw_monotonic_ms().saturating_sub(last_drag_ms) < 750)
                     {
@@ -10207,6 +10259,261 @@ fn main() {
                                 send_toast(&home_wv, "当前没有正在播放的歌曲可收藏");
                             }
                         }
+                        "calendar_get_month" => {
+                            let today = local_solar_today();
+                            let year = msg
+                                .get("year")
+                                .and_then(|v| v.as_i64())
+                                .map(|v| (v as i32).clamp(1900, 2100))
+                                .unwrap_or(today.year);
+                            let month = msg
+                                .get("month")
+                                .and_then(|v| v.as_u64())
+                                .map(|v| (v as u8).clamp(1, 12))
+                                .unwrap_or(today.month);
+                            let view = build_calendar_month_view(year, month, today, &cfg.calendar_events);
+                            eval_home(
+                                &home_wv,
+                                &json!({
+                                    "type": "calendar_month_result",
+                                    "view": view,
+                                }),
+                            );
+                        }
+                        "calendar_preview_input" => {
+                            let raw_date = msg.get("raw_date").and_then(|v| v.as_str()).unwrap_or("");
+                            let input_cal = msg
+                                .get("input_calendar")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("solar");
+                            let cel_mode = msg
+                                .get("celebrate_mode")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("lunar");
+                            let is_leap = msg
+                                .get("orig_is_leap")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let kind = msg
+                                .get("kind")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("birthday");
+                            let today = local_solar_today();
+                            if let Some((y, m, d, is_id_card)) = parse_id_or_date_input(raw_date) {
+                                let probe = CalendarEvent {
+                                    id: "preview".into(),
+                                    name: "预览".into(),
+                                    kind: kind.to_string(),
+                                    input_calendar: input_cal.to_string(),
+                                    celebrate_mode: "both".to_string(),
+                                    orig_year: y,
+                                    orig_month: m,
+                                    orig_day: d,
+                                    orig_is_leap: is_leap && input_cal == "lunar",
+                                    remind_days: 3,
+                                    note: String::new(),
+                                };
+                                if let Some(origin) = resolve_event_origin(&probe) {
+                                    let occs_this = project_event_in_solar_year(&probe, today.year, today);
+                                    let occs_next = project_event_in_solar_year(&probe, today.year + 1, today);
+                                    let pick = |cal: &str| {
+                                        occs_this
+                                            .iter()
+                                            .chain(occs_next.iter())
+                                            .filter(|o| o.occ_calendar == cal && o.days_until >= 0)
+                                            .min_by_key(|o| o.days_until)
+                                            .cloned()
+                                    };
+                                    eval_home(
+                                        &home_wv,
+                                        &json!({
+                                            "type": "calendar_preview_result",
+                                            "ok": true,
+                                            "is_id_card": is_id_card,
+                                            "parsed_year": y,
+                                            "parsed_month": m,
+                                            "parsed_day": d,
+                                            "celebrate_mode": cel_mode,
+                                            "origin": origin,
+                                            "next_lunar": pick("lunar"),
+                                            "next_solar": pick("solar"),
+                                        }),
+                                    );
+                                } else {
+                                    eval_home(
+                                        &home_wv,
+                                        &json!({
+                                            "type": "calendar_preview_result",
+                                            "ok": false,
+                                            "error": "日期超出 1900~2100 支持范围或无效农历日",
+                                        }),
+                                    );
+                                }
+                            } else {
+                                eval_home(
+                                    &home_wv,
+                                    &json!({
+                                        "type": "calendar_preview_result",
+                                        "ok": false,
+                                        "error": "支持 1998-05-12、19980512 或直接粘贴 18 位身份证号（仅提取出生日期、绝不保存号码）",
+                                    }),
+                                );
+                            }
+                        }
+                        "calendar_upsert_event" => {
+                            let name = msg
+                                .get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_string();
+                            let raw_date = msg.get("raw_date").and_then(|v| v.as_str()).unwrap_or("");
+                            let parsed = if !raw_date.trim().is_empty() {
+                                parse_id_or_date_input(raw_date).map(|(y, m, d, _)| (y, m, d))
+                            } else {
+                                match (
+                                    msg.get("orig_year").and_then(|v| v.as_i64()),
+                                    msg.get("orig_month").and_then(|v| v.as_u64()),
+                                    msg.get("orig_day").and_then(|v| v.as_u64()),
+                                ) {
+                                    (Some(y), Some(m), Some(d)) => Some((y as i32, m as u8, d as u8)),
+                                    _ => None,
+                                }
+                            };
+                            if name.is_empty() {
+                                send_toast(&home_wv, "请填写姓名或纪念日名称");
+                                return;
+                            }
+                            let Some((orig_year, orig_month, orig_day)) = parsed else {
+                                send_toast(&home_wv, "日期格式无效（支持 1998-05-12 / 19980512 / 18位身份证号）");
+                                return;
+                            };
+                            let input_calendar = match msg.get("input_calendar").and_then(|v| v.as_str()) {
+                                Some("lunar") => "lunar".to_string(),
+                                _ => "solar".to_string(),
+                            };
+                            let celebrate_mode = match msg.get("celebrate_mode").and_then(|v| v.as_str()) {
+                                Some("solar") => "solar".to_string(),
+                                Some("both") => "both".to_string(),
+                                _ => "lunar".to_string(),
+                            };
+                            let kind = match msg.get("kind").and_then(|v| v.as_str()) {
+                                Some("anniversary") => "anniversary".to_string(),
+                                Some("event") => "event".to_string(),
+                                _ => "birthday".to_string(),
+                            };
+                            let orig_is_leap = input_calendar == "lunar"
+                                && msg.get("orig_is_leap").and_then(|v| v.as_bool()).unwrap_or(false);
+                            let remind_days = msg
+                                .get("remind_days")
+                                .and_then(|v| v.as_u64())
+                                .map(|v| (v as u8).min(30))
+                                .unwrap_or(3);
+                            let note = msg
+                                .get("note")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_string();
+                            let existing_id = msg
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty());
+                            let id = existing_id.clone().unwrap_or_else(|| format!("cal-{}", now_secs()));
+                            let ev = CalendarEvent {
+                                id: id.clone(),
+                                name: name.clone(),
+                                kind,
+                                input_calendar,
+                                celebrate_mode,
+                                orig_year,
+                                orig_month,
+                                orig_day,
+                                orig_is_leap,
+                                remind_days,
+                                note,
+                            };
+                            if resolve_event_origin(&ev).is_none() {
+                                send_toast(&home_wv, "该日期无法换算，请检查年月日范围 (1900~2100)");
+                                return;
+                            }
+                            if let Some(slot) = cfg.calendar_events.iter_mut().find(|e| e.id == id) {
+                                *slot = ev;
+                            } else {
+                                cfg.calendar_events.push(ev);
+                            }
+                            let today = local_solar_today();
+                            // Clear stale reminders for this edited event before re-syncing
+                            let rem_prefix = format!("calrem-{}-", id);
+                            cfg.todos.retain(|t| !t.id.starts_with(&rem_prefix));
+                            let rem_added = sync_calendar_reminders_to_todos(
+                                &cfg.calendar_events,
+                                &mut cfg.todos,
+                                today,
+                                now_secs(),
+                            );
+                            if rem_added {
+                                let _ = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+                            }
+                            save_config_async(&config_path, &cfg);
+                            sync_home_state_force(&home_wv, &cfg, &media_server, &data_dir);
+                            if cfg.settings.top_hud_enabled {
+                                if rem_added && !top_hud_visible {
+                                    let (hw, hh) = show_top_hud_overlay_top_right(
+                                        top_hud_hwnd,
+                                        cfg.settings.hud_offset_x,
+                                        cfg.settings.hud_offset_y,
+                                    );
+                                    let _ = top_hud_wv.set_bounds(full_rect(hw.max(300) as u32, hh.max(200) as u32));
+                                    let _ = top_hud_wv.set_visible(true);
+                                    top_hud_visible = true;
+                                    eval_top_hud(&top_hud_wv, &json!({ "type": "hud_font", "font_px": cfg.settings.hud_font_px }));
+                                }
+                                if top_hud_visible {
+                                    eval_top_hud(&top_hud_wv, &json!({ "type": "hud_sync_todos", "todos": cfg.todos }));
+                                }
+                            }
+                            let view_y = msg
+                                .get("view_year")
+                                .and_then(|v| v.as_i64())
+                                .map(|v| (v as i32).clamp(1900, 2100))
+                                .unwrap_or(today.year);
+                            let view_m = msg
+                                .get("view_month")
+                                .and_then(|v| v.as_u64())
+                                .map(|v| (v as u8).clamp(1, 12))
+                                .unwrap_or(today.month);
+                            let view = build_calendar_month_view(view_y, view_m, today, &cfg.calendar_events);
+                            eval_home(&home_wv, &json!({ "type": "calendar_month_result", "view": view }));
+                            send_toast(&home_wv, &format!("🎂 已保存「{}」并自动标注今年公历/农历", name));
+                        }
+                        "calendar_delete_event" => {
+                            if let Some(id) = msg.get("id").and_then(|v| v.as_str()) {
+                                cfg.calendar_events.retain(|e| e.id != id);
+                                let rem_prefix = format!("calrem-{}-", id);
+                                cfg.todos.retain(|t| !t.id.starts_with(&rem_prefix));
+                                save_config_async(&config_path, &cfg);
+                                sync_home_state_force(&home_wv, &cfg, &media_server, &data_dir);
+                                if cfg.settings.top_hud_enabled && top_hud_visible {
+                                    eval_top_hud(&top_hud_wv, &json!({ "type": "hud_sync_todos", "todos": cfg.todos }));
+                                }
+                                let today = local_solar_today();
+                                let view_y = msg
+                                    .get("view_year")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|v| (v as i32).clamp(1900, 2100))
+                                    .unwrap_or(today.year);
+                                let view_m = msg
+                                    .get("view_month")
+                                    .and_then(|v| v.as_u64())
+                                    .map(|v| (v as u8).clamp(1, 12))
+                                    .unwrap_or(today.month);
+                                let view = build_calendar_month_view(view_y, view_m, today, &cfg.calendar_events);
+                                eval_home(&home_wv, &json!({ "type": "calendar_month_result", "view": view }));
+                                send_toast(&home_wv, "已删除日历记录");
+                            }
+                        }
                         "add_todo" => {
                             if let Some(text) = msg.get("text").and_then(|v| v.as_str()) {
                                 let t = text.trim();
@@ -11190,6 +11497,134 @@ fn main() {
                                         send_toast(&home_wv, msg_txt);
                                         logs.push(msg_txt.into());
                                     }
+                                    "calendar_action" => {
+                                        let act = step
+                                            .args
+                                            .get("action")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("open");
+                                        let today = local_solar_today();
+                                        if act == "add" {
+                                            let name = step
+                                                .args
+                                                .get("name")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .trim()
+                                                .to_string();
+                                            let raw_date = step
+                                                .args
+                                                .get("raw_date")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("");
+                                            if !name.is_empty() {
+                                                if let Some((oy, om, od, _)) = parse_id_or_date_input(raw_date) {
+                                                    let input_cal = match step.args.get("input_calendar").and_then(|v| v.as_str()) {
+                                                        Some("lunar") => "lunar".to_string(),
+                                                        _ => "solar".to_string(),
+                                                    };
+                                                    let cel_mode = match step.args.get("celebrate_mode").and_then(|v| v.as_str()) {
+                                                        Some("solar") => "solar".to_string(),
+                                                        Some("both") => "both".to_string(),
+                                                        _ => "lunar".to_string(),
+                                                    };
+                                                    let kind = match step.args.get("kind").and_then(|v| v.as_str()) {
+                                                        Some("anniversary") => "anniversary".to_string(),
+                                                        Some("event") => "event".to_string(),
+                                                        _ => "birthday".to_string(),
+                                                    };
+                                                    let orig_is_leap = input_cal == "lunar"
+                                                        && step.args.get("orig_is_leap").and_then(|v| v.as_bool()).unwrap_or(false);
+                                                    let remind_days = step
+                                                        .args
+                                                        .get("remind_days")
+                                                        .and_then(|v| v.as_u64())
+                                                        .map(|v| (v as u8).min(30))
+                                                        .unwrap_or(3);
+                                                    let ev = CalendarEvent {
+                                                        id: format!("cal-{}", now_secs()),
+                                                        name: name.clone(),
+                                                        kind,
+                                                        input_calendar: input_cal,
+                                                        celebrate_mode: cel_mode,
+                                                        orig_year: oy,
+                                                        orig_month: om,
+                                                        orig_day: od,
+                                                        orig_is_leap,
+                                                        remind_days,
+                                                        note: String::new(),
+                                                    };
+                                                    if resolve_event_origin(&ev).is_some() {
+                                                        cfg.calendar_events.push(ev);
+                                                        let rem_added = sync_calendar_reminders_to_todos(
+                                                            &cfg.calendar_events,
+                                                            &mut cfg.todos,
+                                                            today,
+                                                            now_secs(),
+                                                        );
+                                                        if rem_added {
+                                                            let _ = prune_todos_to_cap(&mut cfg.todos, MAX_DAILY_TODOS);
+                                                        }
+                                                        save_config_async(&config_path, &cfg);
+                                                        sync_home_state_force(&home_wv, &cfg, &media_server, &data_dir);
+                                                        if cfg.settings.top_hud_enabled && top_hud_visible {
+                                                            eval_top_hud(&top_hud_wv, &json!({ "type": "hud_sync_todos", "todos": cfg.todos }));
+                                                        }
+                                                        let view = build_calendar_month_view(today.year, today.month, today, &cfg.calendar_events);
+                                                        eval_home(&home_wv, &json!({ "type": "calendar_month_result", "view": view }));
+                                                        let tip = format!("🎂 已为「{}」加入万年历并自动换算今年公历/农历", name);
+                                                        send_toast(&home_wv, &tip);
+                                                        logs.push(tip);
+                                                    } else {
+                                                        logs.push("日期超出 1900~2100 范围，已打开日历供手动确认".into());
+                                                    }
+                                                } else {
+                                                    show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
+                                                    eval_home(&home_wv, &json!({ "type": "open_calendar_modal" }));
+                                                    logs.push("未识别到具体年月日，已打开万年历".into());
+                                                }
+                                            }
+                                        } else if act == "query_upcoming" {
+                                            let upcoming = build_upcoming_occurrences(&cfg.calendar_events, today);
+                                            let summary = if upcoming.is_empty() {
+                                                "日历里暂时还没有登记生日或纪念日，我已帮你打开万年历，填上出生日期就能自动换算今年公历和农历。".to_string()
+                                            } else {
+                                                let top: Vec<String> = upcoming
+                                                    .iter()
+                                                    .take(3)
+                                                    .map(|o| {
+                                                        let cal_lbl = if o.occ_calendar == "lunar" { "农历" } else { "公历" };
+                                                        let d_lbl = if o.days_until == 0 {
+                                                            "就是今天".to_string()
+                                                        } else if o.days_until == 1 {
+                                                            "就在明天".to_string()
+                                                        } else {
+                                                            format!("还有{}天", o.days_until)
+                                                        };
+                                                        format!("{}（{}，今年公历{} / 农历{}，{}）", o.name, cal_lbl, o.solar_md, o.lunar_md, d_lbl)
+                                                    })
+                                                    .collect();
+                                                format!("最近即将过生或纪念日：{}", top.join("；"))
+                                            };
+                                            show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
+                                            if let Some(first) = upcoming.first() {
+                                                eval_home(&home_wv, &json!({
+                                                    "type": "open_calendar_modal",
+                                                    "year": first.solar_date.year,
+                                                    "month": first.solar_date.month,
+                                                    "focus_iso": first.solar_iso,
+                                                }));
+                                            } else {
+                                                eval_home(&home_wv, &json!({ "type": "open_calendar_modal" }));
+                                            }
+                                            send_toast(&home_wv, &summary);
+                                            logs.push(summary);
+                                        } else {
+                                            show_deck(&window, hwnd, &home_wv, true, &mut cur_w, &mut cur_h, &mut is_visible, &mut is_deck_raised, &mut last_raised_at, &mut last_fg_before_deck);
+                                            eval_home(&home_wv, &json!({ "type": "open_calendar_modal" }));
+                                            logs.push("已打开万年历与生日管家".into());
+                                        }
+                                    }
                                     "open_web" => {
                                         let url = step.args.get("url").and_then(|v| v.as_str()).unwrap_or("");
                                         let item_id = step
@@ -12103,6 +12538,7 @@ fn main() {
                                     .find(|w| w.hwnd == h as isize)
                                     .map(|w| w.process_name.clone())
                                     .unwrap_or_default();
+                                let target_is_game = is_actual_game_process_stem(&target_proc);
                                 let primary_id = cfg
                                     .settings
                                     .desktop_spaces
@@ -12132,12 +12568,18 @@ fn main() {
                                             set_window_alttab_visibility(bw.hwnd, allow_web);
                                         }
                                         let hw_notes = spawn_mode_hardware_automation(&cfg, &mode_hw_gen);
-                                        sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
-                                        let mut msg_txt = format!("{} 已切回「{}」", desk.icon, desk.name);
-                                        if !hw_notes.is_empty() {
-                                            msg_txt.push_str(&format!(" · {}", hw_notes.join(" · ")));
+                                        if target_is_game {
+                                            // Entering active game match (e.g. VALORANT via Win+Tab): defer heavy 4K wallpaper
+                                            // state_sync so switching into the game NEVER spins up a 250MB MP4 decoder!
+                                            HOME_STATE_DIRTY.store(true, Ordering::Relaxed);
+                                        } else {
+                                            sync_home_state(&home_wv, &cfg, &media_server, &data_dir);
+                                            let mut msg_txt = format!("{} 已切回「{}」", desk.icon, desk.name);
+                                            if !hw_notes.is_empty() {
+                                                msg_txt.push_str(&format!(" · {}", hw_notes.join(" · ")));
+                                            }
+                                            send_toast(&home_wv, &msg_txt);
                                         }
-                                        send_toast(&home_wv, &msg_txt);
                                     }
                                 }
                                 eval_home(&home_wv, &json!({
@@ -12170,17 +12612,25 @@ fn main() {
                                         home_awake_flag.store(false, Ordering::Relaxed);
                                         HOME_AWAKE_MIRROR.store(false, Ordering::Relaxed);
                                         audio_ctrl.set_active(false);
-                                        let _ = home_wv.evaluate_script("window.__deckPause && window.__deckPause(true);");
+                                        if target_is_game {
+                                            WP_VIDEO_HARD_PAUSED.store(true, Ordering::Relaxed);
+                                            let _ = home_wv.evaluate_script("window.__setWallpaperVideoPaused && window.__setWallpaperVideoPaused(true); window.__deckPause && window.__deckPause(true, true);");
+                                        } else {
+                                            let _ = home_wv.evaluate_script("window.__deckPause && window.__deckPause(true);");
+                                        }
                                         stage_memory.record(StageTarget::ExternalWindow(h as isize), &cfg.settings.active_desktop_id);
-                                        // Refresh HD hover preview asynchronously AFTER window is already focused (0ms UI block!)
-                                        let hd_path = data_dir
-                                            .join("previews")
-                                            .join(format!("win_hd_{}.png", h as usize));
-                                        let th_val = h as isize;
-                                        thread::spawn(move || {
-                                            thread::sleep(Duration::from_millis(220));
-                                            let _ = capture_window_preview_png(th_val, &hd_path);
-                                        });
+                                        // NEVER call PrintWindow(PW_RENDERFULLCONTENT) on an active D3D11/DXGI game window
+                                        // right after focusing it (causes VALORANT black-frame / input hitch)!
+                                        if !target_is_game {
+                                            let hd_path = data_dir
+                                                .join("previews")
+                                                .join(format!("win_hd_{}.png", h as usize));
+                                            let th_val = h as isize;
+                                            thread::spawn(move || {
+                                                thread::sleep(Duration::from_millis(220));
+                                                let _ = capture_window_preview_png(th_val, &hd_path);
+                                            });
+                                        }
                                     }
                                     WindowFocusOutcome::BlockedElevated => {
                                         send_toast(&home_wv, "该窗口以管理员权限运行且已最小化，请按 Alt+Tab 切回");

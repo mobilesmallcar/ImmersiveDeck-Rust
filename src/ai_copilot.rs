@@ -1932,6 +1932,36 @@ pub fn try_fast_local_intent_with_context(
         );
     }
 
+    // 5.45 Instant Calendar & Upcoming Birthday Lookup ("打开日历" / "最近谁要过生日" / "查一下过生的人")
+    let mentions_cal_open = (clean.contains("日历") || clean.contains("万年历"))
+        && (clean.contains("开") || clean.contains("看") || clean.contains("查") || clean.contains("显示") || clean.contains("弹"))
+        && !clean.contains("添加")
+        && !clean.contains("加一个")
+        && !clean.contains("记");
+    if mentions_cal_open {
+        return mk(
+            "好嘞，已为你打开万年历与生日管家。".into(),
+            "calendar_action",
+            json!({ "action": "open" }),
+            "打开万年历与生日管家",
+        );
+    }
+    let mentions_bday_query = (clean.contains("过生") || clean.contains("生日") || clean.contains("纪念日"))
+        && (clean.contains("谁") || clean.contains("最近") || clean.contains("查") || clean.contains("看") || clean.contains("还有") || clean.contains("快") || clean.contains("哪些") || clean.contains("什么时候"))
+        && !clean.contains("添加")
+        && !clean.contains("加一个")
+        && !clean.contains("加个")
+        && !clean.contains("记一个")
+        && !clean.contains("记个");
+    if mentions_bday_query {
+        return mk(
+            "好嘞，我马上帮你查一下最近的生日和纪念日。".into(),
+            "calendar_action",
+            json!({ "action": "query_upcoming" }),
+            "查询即将到来的生日与纪念日",
+        );
+    }
+
     // 5.5 Instant Browsing History Lookup & Video Episode Resume ("打开历史记录" / "找一下刚才看的仙逆" / "刚才看的腾讯视频")
     if let Some((hq, open_mode, open_panel)) = extract_web_history_voice_intent(clean) {
         if open_panel || hq.is_empty() {
@@ -2948,7 +2978,16 @@ pub fn extract_self_dev_modify_prompt(clean: &str) -> Option<String> {
         || clean.contains("卡片")
         || clean.contains("歌词")
         || clean.contains("界面")
-        || clean.contains("代码");
+        || clean.contains("代码")
+        || clean.contains("日历")
+        || clean.contains("万年历")
+        || clean.contains("生日")
+        || clean.contains("纪念日")
+        || clean.contains("剪贴板")
+        || clean.contains("无痕")
+        || clean.contains("桌面")
+        || clean.contains("任务栏")
+        || clean.contains("侧边");
     if has_dev_verb && has_deck_target && clean.chars().count() >= 7 {
         return Some(clean.to_string());
     }
@@ -4583,6 +4622,46 @@ fn extract_direct_agy_resume_prompt(clean: &str) -> Option<(String, bool)> {
             }
         }
     }
+
+    // Natural spoken delegation anywhere in the sentence:
+    // e.g. "调起反重力帮我完成日历任务", "你让反重力去修一下...", "交给反重力自己做..."
+    // Guard against bare app-open ("打开反重力") or closing ("关闭反重力") or pure status checks.
+    if clean.contains("反重力") || low.contains("antigravity") {
+        let is_close = clean.contains("关闭反重力") || clean.contains("退出反重力") || clean.contains("关掉反重力");
+        let is_status_only = (clean.contains("在干") || clean.contains("战况") || clean.contains("进度") || clean.contains("执行完"))
+            && !clean.contains("去")
+            && !clean.contains("帮")
+            && !clean.contains("做")
+            && !clean.contains("完成")
+            && !clean.contains("调起");
+        if !is_close && !is_status_only {
+            let markers = [
+                "调起反重力", "唤起反重力", "呼叫反重力", "启动反重力",
+                "交给反重力", "让反重力", "叫反重力", "派反重力",
+                "用反重力", "请反重力", "找反重力", "反重力帮我",
+                "反重力去", "反重力自己",
+            ];
+            for mk in markers {
+                if let Some(pos) = clean.find(mk) {
+                    let after = clean[pos + mk.len()..]
+                        .trim_matches(|c: char| " \t：:，,。去来帮我让他它自己".contains(c))
+                        .trim();
+                    let resume_app = clean.contains("继续") || clean.contains("续跑") || clean.contains("接着");
+                    let prompt = if !after.is_empty() {
+                        clean[pos + mk.len()..]
+                            .trim_matches(|c: char| " \t：:，,。".contains(c))
+                            .trim()
+                            .to_string()
+                    } else {
+                        clean.to_string()
+                    };
+                    if prompt.chars().count() >= 2 {
+                        return Some((prompt, resume_app));
+                    }
+                }
+            }
+        }
+    }
     None
 }
 
@@ -6026,7 +6105,8 @@ pub fn copilot_builtin_tools_spec() -> &'static str {
 24. toggle_cyberus_orb: args={"enabled": true|false, "corner": "可选 top_left|top_right|bottom_left|bottom_right"} —— 显示/隐藏或移动桌面自适应悬浮微球位置
 25. nudge_overlay: args={"target": "hud"|"voice"|"orb", "dx": 0, "dy": 54, "reset": false} —— 微调右上角悬浮窗/语音浮层/悬浮球的屏幕位置偏移
 26. search_web_history: args={"query": "可选关键词，如 仙逆 / 雪中悍刀行 4 / 腾讯视频；留空则打开完整历史面板", "open_mode": "builtin|edge", "open_panel": false} —— 检索主舱完整浏览历史（含腾讯视频/B站/抖音各集追剧足迹），找到后直接内置打开或用 Edge 4K 影院续播；留空则展开主舱历史记录面板
-27. display_control: args={"action": "set_refresh_rate"|"set_resolution"|"apply_style"|"set_vcp"|"restore_baseline"|"open_panel", "hz": 120, "width": 3840, "height": 2160, "query": "极暗微暖|暗室影院|电竞通透|标准 sRGB|自定义风格名", "code": 18, "value": 54} —— 直控外接显示器（如 AOC U27G4）硬件 DDC/CI 参数（对比度/锐度/色温/RGB/场景/输入源）、秒切刷新率与分辨率、一键切换或还原屏幕视觉风格、打开 NEXUS 显示器设置页"#
+27. display_control: args={"action": "set_refresh_rate"|"set_resolution"|"apply_style"|"set_vcp"|"restore_baseline"|"open_panel", "hz": 120, "width": 3840, "height": 2160, "query": "极暗微暖|暗室影院|电竞通透|标准 sRGB|自定义风格名", "code": 18, "value": 54} —— 直控外接显示器（如 AOC U27G4）硬件 DDC/CI 参数（对比度/锐度/色温/RGB/场景/输入源）、秒切刷新率与分辨率、一键切换或还原屏幕视觉风格、打开 NEXUS 显示器设置页
+28. calendar_action: args={"action": "open"|"query_upcoming"|"add", "name": "人物或纪念日名称(如老妈)", "raw_date": "YYYY-MM-DD(如1972-08-15)", "input_calendar": "solar"|"lunar", "celebrate_mode": "lunar"|"solar"|"both", "kind": "birthday"|"anniversary"|"event", "orig_is_leap": false, "remind_days": 3} —— 操作内置公历/农历万年历与生日管家：打开日历、查询即将过生/纪念日列表，或直接添加生日/纪念日并自动换算今年公历与农历标注（禁止只记普通待办敷衍，只要用户提到记生日/纪念日并给出日期就直接用 action="add"！）"#
 }
 
 const BUILTIN_GAMING_KNOWLEDGE_BASE: &str = r#"【内置电竞与游戏专属知识库 · 用户常玩：无畏契约 (VALORANT) & 英雄联盟 (LOL)】
@@ -8922,7 +9002,11 @@ mod tests {
         assert_eq!(plan.plan_steps[0].args["action"], "set_volume");
         assert_eq!(plan.plan_steps[0].args["value"], "50");
 
-        let open_end = try_fast_local_intent("帮我用反重力把桌面文件按类型分类整理一下", &hist, &cfg);
+        let agy_route = try_fast_local_intent("帮我用反重力把桌面文件按类型分类整理一下", &hist, &cfg)
+            .expect("natural '用反重力' delegation should route directly to Antigravity in 0ms");
+        assert_eq!(agy_route.plan_steps[0].tool, "delegate_to_antigravity");
+
+        let open_end = try_fast_local_intent("帮我分析一下今年人工智能行业的趋势并写份总结", &hist, &cfg);
         assert!(open_end.is_none());
     }
 
@@ -9637,6 +9721,26 @@ mod tests {
             try_fast_local_intent_with_context("打开历史记录", &[], &cfg, true).unwrap().plan_steps[0].tool,
             "search_web_history"
         );
+
+        // Natural spoken Antigravity delegation + Calendar/Birthday fast routes
+        let agy_nat = try_fast_local_intent_with_context("调起反重力帮我完成日历同步", &[], &cfg, false)
+            .expect("natural agy delegate");
+        assert!(agy_nat.auto_execute);
+        assert_eq!(agy_nat.plan_steps[0].tool, "delegate_to_antigravity");
+
+        let agy_hand = try_fast_local_intent_with_context("你交给反重力去修一下按钮", &[], &cfg, false)
+            .expect("handover agy delegate");
+        assert_eq!(agy_hand.plan_steps[0].tool, "delegate_to_antigravity");
+
+        let cal_open = try_fast_local_intent_with_context("帮我打开日历", &[], &cfg, false)
+            .expect("open calendar");
+        assert_eq!(cal_open.plan_steps[0].tool, "calendar_action");
+        assert_eq!(cal_open.plan_steps[0].args["action"], "open");
+
+        let bday_q = try_fast_local_intent_with_context("最近谁要过生日", &[], &cfg, false)
+            .expect("query birthdays");
+        assert_eq!(bday_q.plan_steps[0].tool, "calendar_action");
+        assert_eq!(bday_q.plan_steps[0].args["action"], "query_upcoming");
         assert_eq!(
             try_fast_local_intent_with_context("5分钟后提醒我喝水", &[], &cfg, true).unwrap().plan_steps[0].tool,
             "set_alarm"

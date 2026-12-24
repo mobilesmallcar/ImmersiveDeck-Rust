@@ -133,6 +133,7 @@
 - **原生截图与液态玻璃剪贴板工作台 (`Alt+A` / `Alt+V` / `Win+V`)**：
   - **`Alt+A` 原生截图**：区域截图、箭头/马赛克/文字标注、屏幕置顶贴图、自动滚动拼接长截图，选区外单击即刻复制关闭、拖拽即刻重选。
   - **`Alt+V` / `Win+V` 液态玻璃剪贴板**：纯 Win32 原生 UTF-16 (`CF_UNICODETEXT`) 零乱码写入、支持自由拖拽与 `📌 固定` 悬停窗口、**多条内容拼接发送器**（支持紧连/空格/换行一键拼接回填）、内置网络热梗 / AI 圈 / 无畏契约短语库与本地表情包直发、`1-9` 数字键秒贴。
+- **📅 万年历与身份证公历/农历生日管家**：内置 1900–2100 纯 Rust 农历/节气/干支引擎；支持粘贴 18 位身份证号秒提生日（提取后立即丢弃原号，隐私零落盘），按公历/农历自动换算今年双标注日期，支持 `Win` 搜「生日 / 过生 / 人名」秒查倒计时并自动同步至右上角待办提醒。
 - **⚡ Spotlight 双层智能模糊搜索 (`Win` / `Ctrl+K`)**：内置 0ms 本地拼写容错与首字母缩写（如 `stean → Steam`、`chorme → Chrome`）+ **AI 语义联想兜底**（支持 DeepSeek / OpenAI 等任意兼容 BYOK 接口，如搜「画3d」直出 Blender、搜「改鼠标」出外设 WebHID 驱动），支持正在运行应用置顶固定与两排收起/展开。
 
 ### 6. 🎙️ 赛博斯离线语音助手 & ✨ AI 工坊 / Org Studio / Creator Studio
@@ -213,11 +214,15 @@ ImmersiveDeck 采用 **「纯 Rust 原生内核零依赖启动 + 可选模块渐
 
 ---
 
-## 🛡️ 游戏性能与反作弊安全承诺
+## 🛡️ 游戏性能、反作弊安全与最高权限切窗（WeGame / 无畏契约）
 
-1. **主进程零全局钩子**：`ImmersiveDeck.exe` 绝不注册 `WH_KEYBOARD_LL` / `WH_MOUSE_LL`，绝不向任何外部进程注入 DLL 或读取游戏内存，100% 兼容《无畏契约》(Vanguard)、《三角洲行动》/《英雄联盟》(ACE)、EasyAntiCheat 与 BattlEye。
-2. **全屏游戏零后台开销**：当检测到全屏或无边框全屏游戏处于前台时，动态壁纸解码、WebView2 动画帧、音频频谱采样、系统通知 SQLite 检查与监控轮询全部自动休眠，把 100% CPU/GPU/显存带宽留给游戏。
-3. **个人隐私零上传**：所有配置、浏览足迹与用户自行填写的 API 密钥均只保存在本机 `%LOCALAPPDATA%\ImmersiveDeck\` 目录，仓库与便携打包脚本内置防泄露校验。
+1. **主进程零全局钩子**：`ImmersiveDeck.exe` 绝不注册 `WH_KEYBOARD_LL` / `WH_MOUSE_LL`，绝不向任何外部进程注入 DLL、不做跨游戏线程 `AttachThreadInput`、不对运行中游戏强发 `SW_MINIMIZE / PrintWindow`，100% 兼容《无畏契约》(Vanguard)、《三角洲行动》/《英雄联盟》(ACE)、EasyAntiCheat 与 BattlEye。
+2. **全屏/无边框游戏零后台开销**：当检测到全屏或无边框全屏游戏处于前台时，动态壁纸解码、WebView2 动画帧、每 4 秒取色/悬浮层置顶巡检、音频频谱采样、系统通知检查与监控轮询全部自动休眠，把 100% CPU/GPU/显存带宽留给游戏。
+3. **管理员权限游戏（如 WeGame 启动的无畏契约）一键同级提权（免 UAC 弹窗开机自启）**：
+   - WeGame 等启动器以管理员高权限（`0x3000`）运行游戏，若主舱停留在普通权限（`0x2000`），Windows 内核 UIPI 会限制跨权限焦点交接（导致 `Win+Tab` / `Alt+Tab` 切回游戏偶尔需要再点一下鼠标）。
+   - **一键升级到最高权限（`RunLevel=Highest`）**：以管理员身份运行仓库中的 [`scripts/elevate_imdeck.ps1`](./scripts/elevate_imdeck.ps1)（只需点一次系统 UAC 确认），脚本会将计划任务 `ImmersiveDeck_CyberusService` 与 `ImmersiveDeck_Guardian` 升级为 `RunLevel=Highest`，同时移除普通权限 `HKCU\Run` 竞争项并立刻重启为 `0x3000` 同级进程——**以后每次开机自动免 UAC 弹窗以最高权限运行**。
+   - **游戏内防黑屏建议**：双显卡笔记本（如 RTX 5060 + 核显）建议在 NVIDIA 控制面板将「管理显示模式」设为 **仅限 NVIDIA GPU**，并在游戏内使用 **全屏窗口化**（与桌面分辨率/刷新率一致），即可实现 0 黑屏秒切。
+4. **个人隐私零上传**：所有配置、浏览足迹与用户自行填写的 API 密钥均只保存在本机 `%LOCALAPPDATA%\ImmersiveDeck\` 目录，仓库与便携打包脚本内置防泄露校验。
 
 ---
 

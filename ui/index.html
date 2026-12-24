@@ -63,7 +63,7 @@
             <span id="batteryIcon">⚡</span>
             <span id="batteryPct">100%</span>
           </span>
-          <span class="hud-clock" id="hudClock">00:00</span>
+          <button type="button" class="hud-clock" id="hudClock" title="点击打开万年历与生日管家（支持身份证公历/农历自动换算）">00:00</button>
         </div>
         <div class="hud-tray-strip hidden" id="hudTrayStrip" aria-label="后台托盘驻留应用"></div>
         <button type="button" class="hud-icon-btn hud-tools-trigger" id="btnHudTools"
@@ -114,6 +114,10 @@
               <span class="ht-ico" aria-hidden="true">🔔</span>
               <span class="ht-body"><b>通知中心</b><small>系统通知历史 · 游戏免打扰</small></span>
               <span class="hint" id="hudToolsNotifCnt" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="hud-tool-item" id="btnQuickCalendar">
+              <span class="ht-ico" aria-hidden="true">📅</span>
+              <span class="ht-body"><b>万年历与生日管家</b><small>公历农历互转 · 身份证生日 · 提前提醒</small></span>
             </button>
             <button type="button" class="hud-tool-item" id="btnQuickLanShare">
               <span class="ht-ico" aria-hidden="true">📱</span>
@@ -2103,6 +2107,119 @@
       <div class="org-studio-frame-wrap">
         <div class="org-studio-loading" id="orgStudioLoading">正在唤起本地 Studio 服务...</div>
         <iframe class="org-studio-frame hidden" id="orgStudioFrame" title="Org Studio & Creator Studio 工作台" allow="clipboard-write"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. VisionOS Lunar Calendar & ID-Card Birthday Studio -->
+  <div class="sysmon-backdrop" id="calendarModal" role="dialog" aria-modal="true" aria-labelledby="calModalTitle">
+    <div class="sysmon-panel cal-studio-panel">
+      <header class="sm-header">
+        <div class="sm-head-left">
+          <div class="sm-brand-dot" style="background:linear-gradient(135deg,#fb7185,#38bdf8)"></div>
+          <div>
+            <h2 id="calModalTitle">万年历 · 公历农历生日管家</h2>
+            <div class="sm-sub" id="calModalSub">支持直接填身份证出生日 · 自动换算今年公历/农历双标注 · 提前同步至右上角待办</div>
+          </div>
+        </div>
+        <div class="sm-head-right">
+          <button type="button" class="sm-mini-btn" id="btnCalToday">回到今天</button>
+          <button type="button" class="modal-close" id="btnCloseCalendar" aria-label="关闭">×</button>
+        </div>
+      </header>
+
+      <div class="cal-body-grid">
+        <!-- Left: Monthly Lunar/Solar Calendar -->
+        <div class="sm-card cal-left-col">
+          <div class="cal-nav-bar">
+            <div class="cal-nav-left">
+              <button type="button" class="sm-mini-btn" id="btnCalPrevMonth" title="上个月">‹</button>
+              <div class="cal-month-title" id="calMonthTitle">2026年 12月</div>
+              <span class="cal-ganzhi-pill" id="calGanzhiPill">丙午(马)年</span>
+              <button type="button" class="sm-mini-btn" id="btnCalNextMonth" title="下个月">›</button>
+            </div>
+            <div class="cal-nav-right">
+              <select class="cal-select" id="calYearSelect" aria-label="选择年份"></select>
+              <select class="cal-select" id="calMonthSelect" aria-label="选择月份"></select>
+            </div>
+          </div>
+
+          <div class="cal-weekdays" aria-hidden="true">
+            <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="is-wk">六</span><span class="is-wk">日</span>
+          </div>
+          <div class="cal-grid" id="calGrid"></div>
+
+          <div class="cal-day-detail" id="calDayDetail">
+            <div class="cal-dd-main">
+              <span class="cal-dd-solar" id="calDetailSolar">--</span>
+              <span class="cal-dd-lunar" id="calDetailLunar">--</span>
+            </div>
+            <div class="cal-dd-events" id="calDetailEvents"></div>
+          </div>
+        </div>
+
+        <!-- Right: Upcoming Birthdays + Smart ID-Card Entry -->
+        <div class="cal-right-col">
+          <div class="sm-card cal-upcoming-card">
+            <div class="sm-card-head">
+              <h3>🎂 即将过生与纪念日</h3>
+              <span class="sm-badge" id="calUpcomingCount">0</span>
+            </div>
+            <div class="cal-upcoming-list" id="calUpcomingList">
+              <div class="sm-empty">还没有添加生日或纪念日，在下方填一下马上自动换算今年公历/农历</div>
+            </div>
+          </div>
+
+          <div class="sm-card cal-form-card">
+            <div class="sm-card-head">
+              <h3 id="calFormHeading">✨ 添加生日 / 纪念日</h3>
+              <button type="button" class="sm-mini-btn hidden" id="btnCalCancelEdit">取消编辑</button>
+            </div>
+            <div class="cal-form-row">
+              <input type="text" class="sm-search-input" style="flex:1.25;width:auto;" id="calInputName" placeholder="姓名或名称（如：老妈 / 自己）" maxlength="32" />
+              <select class="cal-select" id="calInputKind" aria-label="类型">
+                <option value="birthday">🎂 生日</option>
+                <option value="anniversary">💍 纪念日</option>
+                <option value="event">📌 重要日程</option>
+              </select>
+            </div>
+            <div class="cal-form-row">
+              <input type="text" class="sm-search-input" style="flex:1;width:auto;" id="calInputDate" placeholder="填 1998-05-12 / 19980512 或直接粘贴身份证号（只取出生日）" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="cal-form-pills-row">
+              <span class="cal-field-lbl">身份证/原登记是</span>
+              <div class="cal-seg" id="calSegInputCal">
+                <button type="button" class="cal-seg-btn active" data-val="solar">公历(国历)</button>
+                <button type="button" class="cal-seg-btn" data-val="lunar">农历</button>
+              </div>
+              <label class="cal-leap-chk hidden" id="calLeapWrap">
+                <input type="checkbox" id="calInputLeap" /> 闰月
+              </label>
+            </div>
+            <div class="cal-form-pills-row">
+              <span class="cal-field-lbl">平时按哪天过</span>
+              <div class="cal-seg" id="calSegCelebrate">
+                <button type="button" class="cal-seg-btn active" data-val="lunar">按农历过</button>
+                <button type="button" class="cal-seg-btn" data-val="solar">按公历过</button>
+                <button type="button" class="cal-seg-btn" data-val="both">公农双标</button>
+              </div>
+            </div>
+            <div class="cal-form-pills-row">
+              <span class="cal-field-lbl">右上角待办提醒</span>
+              <select class="cal-select" id="calInputRemind">
+                <option value="0">当天提醒</option>
+                <option value="1">提前 1 天</option>
+                <option value="3" selected>提前 3 天</option>
+                <option value="7">提前 7 天</option>
+                <option value="15">提前 15 天</option>
+              </select>
+              <button type="button" class="hud-btn accent" style="margin-left:auto;" id="btnCalSaveEvent">保存并标注</button>
+            </div>
+            <div class="cal-preview-box" id="calPreviewBox">
+              输入出生日期或身份证号，立即自动换算出生公历/农历与今年的对应日期
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

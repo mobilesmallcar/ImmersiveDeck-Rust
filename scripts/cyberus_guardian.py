@@ -156,6 +156,34 @@ def launch_immersivedeck(exe_path: str | None = None) -> bool:
     return False
 
 
+def get_system_boot_timestamp() -> float | None:
+    """Returns approximate UNIX timestamp of current Windows boot via GetTickCount64 (<0.01ms, zero subprocesses)."""
+    if os.name != "nt":
+        return None
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.GetTickCount64.restype = ctypes.c_uint64
+        uptime_ms = int(k32.GetTickCount64())
+        return time.time() - (uptime_ms / 1000.0)
+    except Exception:
+        return None
+
+
+def clear_stale_manual_quit_before_boot(manual_flag: str, boot_ts: float | None) -> bool:
+    """Deletes manual_quit.flag if it was written before the current Windows boot, ensuring boot auto-start."""
+    if not boot_ts or not os.path.exists(manual_flag):
+        return False
+    try:
+        mtime = os.path.getmtime(manual_flag)
+        # Allow 2s clock jitter buffer around boot timestamp
+        if mtime < (boot_ts - 2.0):
+            os.remove(manual_flag)
+            return True
+    except OSError:
+        pass
+    return False
+
+
 def guardian_step(
     data_dir: str,
     find_pids_fn=find_immersivedeck_pids,
@@ -163,6 +191,7 @@ def guardian_step(
     launch_fn=launch_immersivedeck,
     grace_sleep_fn=time.sleep,
     wait_pid_fn=wait_for_pid_exit,
+    boot_time_fn=get_system_boot_timestamp,
     grace_seconds: float = 2.2,
 ) -> str:
     """Single deterministic supervision cycle for Cyberus Guardian."""
@@ -183,7 +212,10 @@ def guardian_step(
     # App is NOT running -> rescue Windows taskbar IMMEDIATELY (<10ms) so user is never stranded!
     restore_taskbar_fn()
 
-    # Honor explicit user tray quit ("退出 ImmersiveDeck") while keeping taskbar visible
+    # If manual_quit.flag came from a PREVIOUS boot session, clear it so reboot ALWAYS auto-starts!
+    clear_stale_manual_quit_before_boot(manual_flag, boot_time_fn() if boot_time_fn else None)
+
+    # Honor explicit user tray quit ("退出 ImmersiveDeck") only for the remainder of the CURRENT boot session
     if os.path.exists(manual_flag):
         grace_sleep_fn(1.5)
         return "manual_quit_paused"
